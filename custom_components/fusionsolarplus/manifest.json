@@ -1,16 +1,9 @@
 {
   "domain": "fusionsolarplus",
   "name": "FusionSolarPlus",
-  "codeowners": ["@jortvanschijndel"],
-  "config_flow": true,
-  "dependencies": [],
-  "documentation": "https://github.com/JortvanSchijndel/FusionSolarPlus",
+  "version": "3.0.0-dev",
+  "documentation": "https://github.com/jortvanschijndel/fusionsolarplus",
+  "codeowners": ["@JortvanSchijndel"],
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/JortvanSchijndel/FusionSolarPlus/issues",
-  "requirements": [
-    "fusion-solar-py",
-    "beautifulsoup4",
-    "gradio_client"
-  ],
-  "version": "2.3.6"
+  "config_flow": true
 }

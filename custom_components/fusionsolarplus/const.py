@@ -1,16 +1,44 @@
+"""Constants for the FusionSolar Plus V2 integration.
+
+Defines the integration domain, config/option keys, supported regional
+subdomains, entity mode flags, and Huawei's numeric currency ID mapping.
+"""
+
 DOMAIN = "fusionsolarplus"
 
-CONF_USERNAME = "username"
-CONF_PASSWORD = "password"
-CONF_SUBDOMAIN = "subdomain"
 CONF_INSTALLER = "installer"
+DISCLAIMER_URL = "https://github.com/JortvanSchijndel/FusionSolarPlus/blob/master/installer_disclaimer.md"
 
-CONF_DEVICE_TYPE = "device_type"
-CONF_DEVICE_ID = "device_id"
-CONF_DEVICE_NAME = "device_name"
+SUBDOMAINS: tuple[str, ...] = (
+    "region01eu5",
+    "region02eu5",
+    "region03eu5",
+    "region04eu5",
+    "region05eu5",
+    "uni001eu5",
+    "uni002eu5",
+    "uni003eu5",
+    "uni004eu5",
+    "uni005eu5",
+    "eu5",
+    "intl",
+    "intlobt",
+    "au1",
+    "au7",
+    "jp5",
+    "la5",
+    "sg5",
+    "br1",
+)
 
-# Currency map (33 does not exist fsr)
-CURRENCY_MAP = {
+CONF_ENTITY_MODE = "entity_mode"
+ENTITY_MODE_SIMPLE = "simple"
+ENTITY_MODE_COMPLEX = "complex"
+
+
+# Maps Huawei's numeric currency ID to the ISO 4217 currency code.
+# Note: ID 33 is intentionally absent from Huawei's own list.
+CURRENCY_MAP: dict[int, str] = {
     1: "CNY",
     2: "USD",
     3: "JPY",
@@ -25,7 +53,7 @@ CURRENCY_MAP = {
     12: "TRY",
     13: "MXN",
     14: "BRL",
-    15: "PESETA",
+    15: "EUR",
     16: "CAD",
     17: "KRW",
     18: "MAD",
@@ -50,7 +78,7 @@ CURRENCY_MAP = {
     38: "HNL",
     39: "SVC",
     40: "PAB",
-    41: "DOB",
+    41: "DOP",
     42: "VEF",
     43: "COP",
     44: "PEN",

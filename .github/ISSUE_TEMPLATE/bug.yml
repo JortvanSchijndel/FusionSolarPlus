@@ -47,6 +47,15 @@ body:
     required: true
 - type: textarea
   attributes:
+    label: "Diagnostics"
+    description: "Download diagnostics via **Settings » Devices & Services » FusionSolarPlus » ⋮ » Download diagnostics** and paste or attach the JSON file here (sensitive credentials are automatically redacted)."
+    render: json
+    value: |
+      Paste diagnostics JSON here or drag & drop the downloaded file
+  validations:
+    required: true
+- type: textarea
+  attributes:
     label: "Debug logs"
     description: "To enable debug logs check this https://www.home-assistant.io/integrations/logger/."
     render: text

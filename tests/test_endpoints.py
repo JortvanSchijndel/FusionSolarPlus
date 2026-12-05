@@ -1,0 +1,419 @@
+"""Tests for API endpoints in FusionSolar Plus V2."""
+
+import json
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from custom_components.fusionsolarplus.api.fusionsolar_web.endpoints.backup_box import (
+    normalize_backup_box_values,
+)
+from custom_components.fusionsolarplus.api.fusionsolar_web.endpoints.battery import (
+    get_battery_data,
+)
+from custom_components.fusionsolarplus.api.fusionsolar_web.endpoints.car_charger import (
+    normalize_car_charger_values,
+)
+from custom_components.fusionsolarplus.api.fusionsolar_web.endpoints.inverter import (
+    get_inverter_data,
+    normalize_inverter_values,
+)
+from custom_components.fusionsolarplus.api.fusionsolar_web.endpoints.plant import (
+    get_devices_for_plant,
+    get_plant_data,
+    get_station_list,
+)
+from custom_components.fusionsolarplus.api.fusionsolar_web.endpoints.power_sensor import (
+    get_power_sensor_data,
+    normalize_power_sensor_values,
+)
+from custom_components.fusionsolarplus.api.fusionsolar_web.exceptions import (
+    FusionSolarException,
+)
+
+FIXTURES_DIR = Path(__file__).parent / "fixtures"
+
+
+def load_fixture(name: str) -> dict:
+    return json.loads((FIXTURES_DIR / name).read_text())
+
+
+class TestInverterEndpoint:
+    """Test inverter data normalization and fetching."""
+
+    def test_normalize_inverter_normal_readings(self):
+        raw = load_fixture("inverter_realtime.json")
+        values = normalize_inverter_values(raw)
+
+        assert values["active_power"] == 5.123
+        assert values["cumulative_energy"] == 10234.5
+        assert values["daily_energy"] == 15.3
+        assert values["grid_frequency"] == 50.01
+        assert values["inverter_status"] == "Normal"
+        assert values["grid_voltage"] == 230.5
+        assert values["internal_temperature"] == 42.0
+
+    def test_normalize_inverter_offline_and_hyphen_status(self):
+        raw = load_fixture("inverter_realtime_offline.json")
+        values = normalize_inverter_values(raw)
+
+        assert values["active_power"] is None
+        assert values["cumulative_energy"] is None
+        assert values["daily_energy"] is None
+        # "-" on status signal is normalized to "Shutdown"
+        assert values["inverter_status"] == "Shutdown"
+        assert values["grid_frequency"] is None
+
+    def test_normalize_inverter_ln_mode_mirrors_grid_voltage(self):
+        raw = load_fixture("inverter_realtime_ln_mode.json")
+        values = normalize_inverter_values(raw)
+
+        assert values["output_mode"] == "L/N"
+        assert values["grid_voltage"] == 230.5
+        assert values["phase_a_voltage"] == 230.5
+
+    @pytest.mark.asyncio
+    async def test_get_inverter_data_success_with_pvs_and_optimizers(self):
+        client = MagicMock()
+        client.get = AsyncMock()
+        realtime_raw = load_fixture("inverter_realtime.json")
+        pv_raw = {
+            "success": True,
+            "data": {
+                "signalList": [
+                    {"name": "PV1 Voltage", "value": "350.2", "unit": "V"},
+                    {"name": "PV1 Current", "value": "8.5", "unit": "A"},
+                    {"name": "PV2 Voltage", "value": "345.1", "unit": "V"},
+                ]
+            },
+        }
+        pv_kpi_raw = {
+            "success": True,
+            "data": {
+                "signals": {
+                    "11001": {"realValue": "350.2"},
+                    "11002": {"realValue": "8.5"},
+                    "11004": {"realValue": "345.1"},
+                    "11005": {"realValue": "8.0"},
+                }
+            },
+        }
+        opt_raw = {
+            "success": True,
+            "data": [
+                {
+                    "optNumber": "1-1-1",
+                    "runningStatus": "Normal",
+                    "outputPower": "320.0",
+                }
+            ],
+        }
+        client.get.side_effect = [realtime_raw, pv_raw, pv_kpi_raw, opt_raw]
+
+        data = await get_inverter_data(client, "NE=1001", "Inverter 1", "INV123")
+
+        assert data["device_type"] == "inverter"
+        assert data["device_name"] == "Inverter 1"
+        assert data["device_id"] == "INV123"
+        assert data["values"]["active_power"] == 5.123
+        assert data["values"]["pv1_voltage"] == 350.2
+        assert data["values"]["pv1_current"] == 8.5
+        assert data["values"]["pv2_voltage"] == 345.1
+        assert data["values"]["opt_1_1_1_status"] == "Normal"
+        assert data["values"]["opt_1_1_1_power"] == 320.0
+
+    @pytest.mark.asyncio
+    async def test_get_inverter_data_fetches_internal_temp_and_efficiency_from_kpi(
+        self,
+    ):
+        client = MagicMock()
+        client.get = AsyncMock()
+        # Simulate realtime response without 10023 (Internal temperature) or 10022
+        realtime_raw = {
+            "success": True,
+            "data": [
+                {
+                    "groupName": "Others",
+                    "signals": [
+                        {"id": 10018, "value": "1.200", "unit": "kW"},
+                    ],
+                }
+            ],
+        }
+        pv_raw = {"success": True, "data": {"signalList": []}}
+        kpi_raw = {
+            "success": True,
+            "data": {
+                "signals": {
+                    "10023": {"realValue": "19.7", "value": "19.7"},
+                    "10022": {"realValue": "100.00", "value": "100.00"},
+                }
+            },
+        }
+        opt_raw = {"success": True, "data": []}
+        client.get.side_effect = [realtime_raw, pv_raw, kpi_raw, opt_raw]
+
+        data = await get_inverter_data(client, "NE=184426366", "Inverter 1", "INV1")
+        assert data["values"]["internal_temperature"] == 19.7
+        assert data["values"]["inverter_efficiency"] == 100.0
+
+    @pytest.mark.asyncio
+    async def test_get_inverter_data_realtime_failure_returns_empty_values(self):
+        client = MagicMock()
+        client.get = AsyncMock(return_value={"success": False, "code": 500})
+
+        data = await get_inverter_data(client, "NE=1001", "Inverter 1", "INV123")
+        assert data["values"] == {}
+
+
+class TestPlantEndpoint:
+    """Test plant station list, device discovery, and data calculation."""
+
+    @pytest.mark.asyncio
+    async def test_get_station_list_success(self):
+        client = MagicMock()
+        client.post = AsyncMock(return_value=load_fixture("station_list.json"))
+
+        plants = await get_station_list(client)
+        assert len(plants) == 2
+        assert plants[0]["dn"] == "NE=11111111"
+        assert plants[0]["stationName"] == "Home Solar"
+
+    @pytest.mark.asyncio
+    async def test_get_station_list_failure_raises(self):
+        client = MagicMock()
+        client.post = AsyncMock(return_value={"success": False, "code": -1})
+
+        with pytest.raises(FusionSolarException):
+            await get_station_list(client)
+
+    @pytest.mark.asyncio
+    async def test_get_devices_for_plant_success(self):
+        client = MagicMock()
+        client.get = AsyncMock(return_value=load_fixture("device_list.json"))
+
+        devices = await get_devices_for_plant(client, "NE=11111111")
+        assert len(devices) == 3
+        inverter = devices[0]
+        assert inverter["type"] == "Inverter"
+        assert inverter["deviceDn"] == "NE=1001"
+        assert inverter["name"] == "SUN2000-5KTL-M1"
+        assert inverter["device_id"] == "INV123456789"
+        assert inverter["model"] == "SUN2000-5KTL-M1"
+        assert inverter["sw_version"] == "V100R001C00SPC140"
+        assert inverter["sn"] == "INV123456789"
+
+    @pytest.mark.asyncio
+    async def test_get_devices_for_plant_failure_raises(self):
+        client = MagicMock()
+        client.get = AsyncMock(return_value=None)
+
+        with pytest.raises(FusionSolarException):
+            await get_devices_for_plant(client, "NE=11111111")
+
+    @pytest.mark.asyncio
+    async def test_get_devices_for_plant_fetches_children_when_has_child(self):
+        client = MagicMock()
+        client.get = AsyncMock()
+        parent_resp = {
+            "code": 0,
+            "data": [
+                {
+                    "dn": "NE=138957388",
+                    "name": "Inverter-1",
+                    "mocTypeName": "Inverter",
+                    "hasChild": True,
+                    "paramValues": {"50012": "HV2030110926"},
+                }
+            ],
+        }
+        children_resp = {
+            "code": 0,
+            "data": [
+                {
+                    "dn": "NE=400110864",
+                    "name": "Meter-1",
+                    "mocTypeName": "Power Sensor",
+                    "hasChild": False,
+                    "paramValues": {},
+                }
+            ],
+        }
+        client.get.side_effect = [parent_resp, children_resp]
+
+        devices = await get_devices_for_plant(client, "NE=138957386")
+        assert len(devices) == 2
+        assert devices[0]["deviceDn"] == "NE=138957388"
+        assert devices[1]["deviceDn"] == "NE=400110864"
+        assert devices[1]["type"] == "Power Sensor"
+        assert devices[1]["name"] == "Meter-1"
+
+    @pytest.mark.asyncio
+    async def test_get_plant_data_with_meter_and_energy_flow(self):
+        client = MagicMock()
+        client.get = AsyncMock()
+        kpi_raw = load_fixture("plant_kpi.json")
+        energy_raw = load_fixture("plant_energy_balance.json")
+        flow_raw = load_fixture("plant_energy_flow.json")
+        lifetime_raw = {
+            "success": True,
+            "data": {
+                "existMeter": True,
+                "totalProductPower": "8742.77",
+                "totalSelfUsePower": "8742.77",
+                "totalOnGridPower": "0.00",
+                "totalBuyPower": "10957.23",
+                "totalUsePower": "19556.61",
+                "selfProvide": "8599.38",
+                "totalGeneratorPower": "--",
+                "totalBusinessGeneratorPower": "--",
+                "onGridPowerRatio": "0.00",
+                "selfUsePowerRatioByProduct": "100.00",
+                "buyPowerRatio": "56.03",
+                "selfUsePowerRatioByUse": "43.97",
+                "generatorEnergyRatioByUse": "--",
+                "businessGeneratorEnergyRatioByUse": "--",
+            },
+        }
+        empty_dim = {"success": True, "data": {}}
+
+        client.get.side_effect = [
+            kpi_raw,
+            energy_raw,
+            flow_raw,
+            empty_dim,  # timeDim=3
+            empty_dim,  # timeDim=4
+            empty_dim,  # timeDim=5
+            lifetime_raw,  # timeDim=6
+        ]
+
+        plant_data = await get_plant_data(client, "NE=11111111", "My Plant")
+        values = plant_data["values"]
+
+        assert plant_data["device_type"] == "plant"
+        assert plant_data["currency"] == 4
+        assert values["dailyIncome"] == 3.85
+        assert values["dayPower"] == 15.4
+        assert values["flow_grid_power"] == 1.2
+        assert values["flow_battery_power"] == 1.5
+        assert values["totalSelfUseEnergy"] == 8.2
+        assert values["totalFeedInEnergy"] == 7.2
+        assert values["lifetime_production_energy"] == 8742.77
+        assert values["lifetime_grid_import_energy"] == 10957.23
+        assert values["lifetime_self_consumption_ratio"] == 43.97
+        assert "lifetime_generator_energy" not in values
+
+    @pytest.mark.asyncio
+    async def test_get_plant_data_without_meter_drops_meter_keys(self):
+        client = MagicMock()
+        client.get = AsyncMock()
+        kpi_raw = load_fixture("plant_kpi.json")
+        energy_raw = load_fixture("plant_energy_balance.json")
+        energy_raw["data"]["existMeter"] = False
+        flow_raw = {"data": {"nodes": [], "links": []}}
+        empty_dim = {"success": True, "data": {"existMeter": False}}
+
+        client.get.side_effect = [
+            kpi_raw,
+            energy_raw,
+            flow_raw,
+            empty_dim,
+            empty_dim,
+            empty_dim,
+            empty_dim,
+        ]
+
+        plant_data = await get_plant_data(client, "NE=11111111", "My Plant")
+        values = plant_data["values"]
+
+        assert "totalGridImportEnergy" not in values
+        assert "totalConsumptionEnergy" not in values
+        assert "pvSelfConsumptionEnergy" not in values
+        assert "gridImportRatio" not in values
+
+
+class TestBatteryEndpoint:
+    """Test battery endpoint normalization."""
+
+    @pytest.mark.asyncio
+    async def test_get_battery_data_success(self):
+        client = MagicMock()
+        client.get = AsyncMock()
+        realtime_raw = load_fixture("battery_realtime.json")
+        client.get.side_effect = [
+            realtime_raw,  # get_battery_status
+            {"data": []},  # module 1 stats
+            {"data": []},  # module 2 stats
+            {"data": []},  # module 3 stats
+            {"data": []},  # module 4 stats
+        ]
+
+        data = await get_battery_data(client, "NE=1002", "Battery 1", "BAT987")
+        assert data["device_type"] == "battery"
+        assert data["device_id"] == "BAT987"
+        assert data["values"]["47081"] == 78.5  # SOC
+        assert data["values"]["47082"] == 2.4  # Power
+        assert data["values"]["47000"] == "Running"
+
+
+class TestPowerSensorEndpoint:
+    """Test power sensor normalization."""
+
+    def test_normalize_power_sensor_values(self):
+        raw = load_fixture("power_sensor_realtime.json")
+        values = normalize_power_sensor_values(raw)
+
+        assert values["meter_status"] == "Normal"
+        assert values["active_power"] == 1.25
+        assert values["reactive_power"] == 0.15
+        assert values["power_factor"] == "0.98"
+        assert values["grid_frequency"] == 50.00
+        assert values["positive_active_energy"] == 1520.4
+        assert values["negative_active_energy"] == 890.2
+        assert values["phase_a_voltage"] == 231.2
+        assert values["phase_a_current"] == 5.41
+
+    @pytest.mark.asyncio
+    async def test_get_power_sensor_data(self):
+        client = MagicMock()
+        client.get = AsyncMock(return_value=load_fixture("power_sensor_realtime.json"))
+
+        data = await get_power_sensor_data(client, "NE=1003", "Meter 1", "MET555")
+        assert data["device_type"] == "power_sensor"
+        assert data["values"]["active_power"] == 1.25
+
+
+class TestBackupBoxAndCarChargerEndpoints:
+    """Test backup box and car charger value normalizers."""
+
+    def test_normalize_backup_box_values(self):
+        raw = {
+            "data": [
+                {
+                    "signals": [
+                        {"id": 10001, "name": "Status", "value": "Normal"},
+                        {"id": 10007, "name": "Grid A", "value": "230.1", "unit": "V"},
+                        {"id": 10061, "name": "Temp", "value": "35.5", "unit": "°C"},
+                    ]
+                }
+            ]
+        }
+        values = normalize_backup_box_values(raw)
+        assert values["status"] == "Normal"
+        assert values["grid_a_phase_voltage"] == 230.1
+        assert values["internal_ambient_temperature"] == 35.5
+
+    def test_normalize_car_charger_values(self):
+        raw_data = {
+            "conn_1": [
+                {"id": 10004, "value": "Charging"},
+                {"id": 10013, "value": "7.4", "unit": "kW"},
+                {"id": 10035, "value": "18.5", "unit": "kWh"},
+            ]
+        }
+        id_map = {"dn_id_1": "conn_1", "dn_id_2": "dev_1"}
+        values = normalize_car_charger_values(raw_data, id_map)
+        assert values["status"] == "Charging"
+        assert values["output_power"] == 7.4
+        assert values["energy_charged"] == 18.5

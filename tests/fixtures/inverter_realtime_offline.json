@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "data": [
+    {
+      "signals": [
+        {"id": 10018, "name": "Active Power", "value": "N/A", "unit": "kW"},
+        {"id": 10029, "name": "Cumulative Energy", "value": "N/A", "unit": "kWh"},
+        {"id": 10032, "name": "Daily Energy", "value": "N/A", "unit": "kWh"},
+        {"id": 10025, "name": "Status", "value": "-", "unit": ""},
+        {"id": 10021, "name": "Grid Frequency", "value": "--", "unit": "Hz"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+forced_charge_discharge:
+  name: Battery forced charge/discharge
+  description: Start forced charging, start forced discharging, or stop forced charge/discharge on a Huawei battery. Requires installer access enabled.
+  fields:
+    device_id:
+      name: Battery device
+      description: Optional battery device (HA device ID, serial/device ID, or DN). Required only if you have multiple batteries.
+      required: false
+      selector:
+        device:
+          integration: fusionsolarplus
+    mode:
+      name: Mode
+      description: Forced charge, forced discharge, or stop.
+      required: true
+      default: charge
+      selector:
+        select:
+          options:
+            - label: Charge
+              value: charge
+            - label: Discharge
+              value: discharge
+            - label: Stop
+              value: stop
+    setting_mode:
+      name: Stop condition
+      description: Stop after a duration (minutes) or when a target SOC (%) is reached.
+      required: false
+      default: duration
+      selector:
+        select:
+          options:
+            - label: Duration (minutes)
+              value: duration
+            - label: Target SOC (%)
+              value: soc
+    power_kw:
+      name: Power (kW)
+      description: Charge or discharge power in kW (required for charge and discharge).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          unit_of_measurement: kW
+          mode: box
+    duration_minutes:
+      name: Duration (minutes)
+      description: Duration in minutes, 1–1440 (used when Stop condition is Duration).
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 1440
+          step: 1
+          unit_of_measurement: min
+          mode: box
+    target_soc:
+      name: Target SOC (%)
+      description: Target battery SOC in %, 0–100 (used when Stop condition is Target SOC).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+          mode: box

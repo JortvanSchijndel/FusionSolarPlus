@@ -1,0 +1,417 @@
+"""Plant (station) discovery and overview telemetry endpoints.
+
+Provides station listing, recursive device tree discovery (``device-list`` plus
+``children-list`` for sub-devices attached to dongles/EMMAs), and plant-level
+KPI, energy-flow, and multi-period energy-balance aggregation.
+"""
+
+import asyncio
+import logging
+import time
+from datetime import UTC, datetime
+from typing import Any
+
+from ..exceptions import FusionSolarException
+from .common import is_api_success, is_missing_value, parse_float_or_raw
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def get_station_list(client: Any) -> list:
+    """Return the list of plants (stations) accessible to the logged-in account."""
+    query_time = round(time.time() * 1000)
+    data = await client.post(
+        "/rest/pvms/web/station/v1/station/station-list",
+        json={
+            "curPage": 1,
+            "pageSize": 100,
+            "gridConnectedTime": "",
+            "queryTime": query_time,
+            "timeZone": 2,
+            "sortId": "createTime",
+            "sortDir": "DESC",
+            "locale": "en_US",
+        },
+    )
+
+    if not is_api_success(data):
+        _LOGGER.error("Failed to retrieve station list. Response: %s", data)
+        raise FusionSolarException(f"Failed to retrieve station list. Response: {data}")
+
+    plants = data.get("data", {}).get("list", [])
+    _LOGGER.debug("Retrieved %s plants from station-list", len(plants))
+    return plants
+
+
+async def get_devices_for_plant(client: Any, plant_id: str) -> list[dict]:
+    """Discover all devices belonging to ``plant_id``, walking child trees recursively."""
+    params = {
+        "conditionParams.parentDn": plant_id,
+        "conditionParams.mocTypes": "20815,20816,20819,20822,50017,60066,60014,60015,23037,60080,20817,20851",
+        "_": round(time.time() * 1000),
+    }
+
+    data = await client.get(
+        "/rest/neteco/web/config/device/v1/device-list",
+        params=params,
+    )
+
+    if not is_api_success(data):
+        _LOGGER.error(
+            "Failed to retrieve devices for plant %s. Response: %s", plant_id, data
+        )
+        raise FusionSolarException(
+            f"Failed to retrieve devices for plant {plant_id}. Response: {data}"
+        )
+
+    devices: list[dict[str, Any]] = []
+    seen_dns: set[str] = set()
+    raw_devices = data.get("data", [])
+    _LOGGER.debug("Found %s raw devices for plant %s", len(raw_devices), plant_id)
+
+    def _parse_device(raw_device: dict[str, Any]) -> dict[str, Any]:
+        """Extract normalized device metadata from a FusionSolar tree node."""
+        param_values = raw_device.get("paramValues", {}) or {}
+        return {
+            "type": raw_device.get("mocTypeName"),
+            "deviceDn": raw_device.get("dn"),
+            "name": raw_device.get("name") or raw_device.get("fdName") or "Unknown",
+            "device_id": raw_device.get("esnCode") or raw_device.get("dn"),
+            "model": param_values.get("50009") or param_values.get("10000"),
+            "sw_version": param_values.get("50010"),
+            "sn": param_values.get("50012") or param_values.get("10002"),
+        }
+
+    async def _fetch_children(parent_dn: str) -> None:
+        """Recursively fetch child devices under a parent DN (e.g. dongle/EMMA)."""
+        child_params = {
+            "conditionParams.parentDn": parent_dn,
+            "conditionParams.curPage": 0,
+            "conditionParams.recordperpage": 500,
+            "conditionParams.signals": (
+                "20010,50012,10008,10007,10009,19999,10041,20004,50009,50010,"
+                "10015,25060,10005,12413,10022,10002,10020,10030,10010"
+            ),
+            "conditionParams.mocTypes": (
+                "20814,20815,20816,50017,60022,60066,60014,60015,23037,20868"
+            ),
+            "_": round(time.time() * 1000),
+        }
+        try:
+            child_resp = await client.get(
+                "/rest/neteco/web/config/device/v1/children-list",
+                params=child_params,
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Failed to fetch children-list for %s: %s", parent_dn, err)
+            return
+
+        if not is_api_success(child_resp):
+            return
+
+        for child in child_resp.get("data", []) or []:
+            child_dn = child.get("dn")
+            if child_dn and child_dn in seen_dns:
+                continue
+            if child_dn:
+                seen_dns.add(child_dn)
+            devices.append(_parse_device(child))
+            if child.get("hasChild") and child_dn:
+                await _fetch_children(child_dn)
+
+    for device in raw_devices:
+        dev_dn = device.get("dn")
+        if dev_dn:
+            if dev_dn in seen_dns:
+                continue
+            seen_dns.add(dev_dn)
+        devices.append(_parse_device(device))
+        if device.get("hasChild") and dev_dn:
+            await _fetch_children(dev_dn)
+
+    return devices
+
+
+async def get_plant_data(client: Any, plant_id: str, plant_name: str) -> dict:
+    """Retrieve current plant KPI and energy flow data."""
+    ts = round(time.time() * 1000)
+
+    url_kpi = "/rest/pvms/web/station/v1/overview/station-real-kpi"
+    params_kpi = {
+        "stationDn": plant_id,
+        "clientTime": ts,
+        "timeZone": 1,
+        "_": ts,
+    }
+    power_obj = await client.get(url_kpi, params=params_kpi)
+
+    if not power_obj or "data" not in power_obj:
+        _LOGGER.warning("Failed to retrieve plant KPI data for %s", plant_id)
+        power_obj = {"data": {}}
+
+    today = datetime.now(UTC).astimezone()
+    query_time = int(
+        today.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000
+    )
+    date_str = today.strftime("%Y-%m-%d 00:00:00")
+
+    url_energy = "/rest/pvms/web/station/v3/overview/energy-balance"
+    params_energy = {
+        "stationDn": plant_id,
+        "timeDim": 2,
+        "timeZone": 1.0,
+        "timeZoneStr": today.tzname() or "UTC",
+        "queryTime": query_time,
+        "dateStr": date_str,
+        "_": ts,
+    }
+    energy_obj = await client.get(url_energy, params=params_energy)
+
+    if not energy_obj or "data" not in energy_obj:
+        _LOGGER.warning("Failed to retrieve plant energy balance data for %s", plant_id)
+        energy_obj = {"data": {}}
+
+    data = power_obj.get("data", {})
+    energy = energy_obj.get("data", {})
+
+    url_flow = "/rest/pvms/web/station/v3/overview/energy-flow"
+    params_flow = {"stationDn": plant_id, "featureId": "aifc", "_": ts}
+    flow_data = await client.get(url_flow, params=params_flow)
+
+    if flow_data and "data" in flow_data and "flow" in flow_data["data"]:
+        flow = flow_data["data"]["flow"]
+        nodes = flow.get("nodes", [])
+        links = flow.get("links", [])
+
+        def get_node_value(name: str):
+            """Return the value for a named node in the energy-flow graph."""
+            for node in nodes:
+                if node.get("name") == name:
+                    return node.get("value")
+            return None
+
+        data["flow_solar_power"] = get_node_value("neteco.pvms.devTypeLangKey.string")
+        data["flow_battery_power"] = get_node_value(
+            "neteco.pvms.devTypeLangKey.energy_store"
+        )
+        data["flow_load_power"] = get_node_value(
+            "neteco.pvms.KPI.kpiView.electricalLoad"
+        )
+
+        grid_id = next(
+            (
+                n["id"]
+                for n in nodes
+                if n.get("name")
+                == "neteco.pvms.partials.main.dm.detailInfo.curInfo.grid"
+            ),
+            None,
+        )
+        meter_id = next(
+            (
+                n["id"]
+                for n in nodes
+                if n.get("name") == "neteco.pvms.devTypeLangKey.meter"
+            ),
+            None,
+        )
+
+        if grid_id and meter_id:
+            # Scene with meter
+            for link in links:
+                from_node = link.get("fromNode")
+                to_node = link.get("toNode")
+                is_import = from_node == grid_id and to_node == meter_id
+                is_export = from_node == meter_id and to_node == grid_id
+                if is_import or is_export:
+                    desc = link.get("description", {})
+                    val_str = desc.get("value")
+                    if val_str and " " in val_str:
+                        try:
+                            val = float(val_str.split(" ")[0])
+                            val = val if is_import else -val
+                            if abs(val) < 1e-3:
+                                val = 0.0
+                            data["flow_grid_power"] = val
+                        except ValueError:
+                            pass
+                    break
+        elif grid_id:
+            # Scene without meter
+            grid_node = next((n for n in nodes if n.get("id") == grid_id), None)
+            if grid_node is not None:
+                grid_val = grid_node.get("value")
+                if grid_val is not None:
+                    is_export = any(
+                        lnk.get("toNode") == grid_id and lnk.get("flowing") == "FORWARD"
+                        for lnk in links
+                    )
+                    is_import = any(
+                        lnk.get("fromNode") == grid_id
+                        and lnk.get("flowing") == "FORWARD"
+                        for lnk in links
+                    )
+                    if is_export:
+                        val = -float(grid_val)
+                        if abs(val) < 1e-3:
+                            val = 0.0
+                        data["flow_grid_power"] = val
+                    elif is_import:
+                        val = float(grid_val)
+                        if abs(val) < 1e-3:
+                            val = 0.0
+                        data["flow_grid_power"] = val
+
+    # Derive signed battery power
+    measurement_times = energy.get("xAxis", [])
+    charge_series = energy.get("chargePower", [])
+    discharge_series = energy.get("dischargePower", [])
+
+    last_common_index = None
+    for index in range(len(measurement_times) - 1, -1, -1):
+        charge_raw = charge_series[index] if index < len(charge_series) else "--"
+        discharge_raw = (
+            discharge_series[index] if index < len(discharge_series) else "--"
+        )
+        if charge_raw != "--" and discharge_raw != "--":
+            last_common_index = index
+            break
+
+    if last_common_index is not None:
+        try:
+            charge_val = float(charge_series[last_common_index])
+            discharge_val = float(discharge_series[last_common_index])
+            data["flow_battery_power"] = charge_val - discharge_val
+        except ValueError:
+            pass
+
+    has_meter = bool(energy.get("existMeter", False))
+
+    # Keys only meaningful when a revenue/consumption meter is installed
+    meter_only_keys = {
+        "totalGridImportEnergy",
+        "totalConsumptionEnergy",
+        "pvSelfConsumptionEnergy",
+        "gridImportRatio",
+        "pvSelfConsumptionRatio",
+        "pvSelfConsumptionRatioByProduction",
+        "dailyUseEnergy",
+        "flow_load_power",
+    }
+    meter_only_suffixes = (
+        "grid_import_energy",
+        "consumption_energy",
+        "pv_self_consumption_energy",
+        "grid_import_ratio",
+        "self_consumption_ratio",
+        "self_consumption_ratio_by_production",
+        "generator_ratio",
+        "business_generator_ratio",
+    )
+
+    data.update(
+        {
+            "totalSelfUseEnergy": energy.get("totalSelfUsePower"),
+            "totalFeedInEnergy": energy.get("totalOnGridPower"),
+            "totalGridImportEnergy": energy.get("totalBuyPower"),
+            "totalConsumptionEnergy": energy.get("totalUsePower"),
+            "pvSelfConsumptionEnergy": energy.get("selfProvide"),
+            "gridImportRatio": energy.get("buyPowerRatio"),
+            "pvSelfConsumptionRatio": energy.get("selfUsePowerRatioByUse"),
+            "pvSelfConsumptionRatioByProduction": energy.get(
+                "selfUsePowerRatioByProduct"
+            ),
+            "daily_production_energy": energy.get("totalProductPower"),
+            "daily_feed_in_ratio": energy.get("onGridPowerRatio"),
+            "daily_generator_energy": energy.get("totalGeneratorPower"),
+            "daily_business_generator_energy": energy.get(
+                "totalBusinessGeneratorPower"
+            ),
+            "daily_generator_ratio": energy.get("generatorEnergyRatioByUse"),
+            "daily_business_generator_ratio": energy.get(
+                "businessGeneratorEnergyRatioByUse"
+            ),
+        }
+    )
+
+    # Fetch energy balance for timeDim 3 (Previous Month), 4 (Month), 5 (Year), 6 (Lifetime)
+    period_dims = (
+        (3, "prev_month"),
+        (4, "month"),
+        (5, "year"),
+        (6, "lifetime"),
+    )
+
+    async def _fetch_energy_dim(dim: int) -> dict[str, Any]:
+        """Fetch energy-balance totals for a single ``timeDim`` (3..6)."""
+        resp = await client.get(
+            url_energy,
+            params={
+                "stationDn": plant_id,
+                "timeDim": dim,
+                "timeZone": 1.0,
+                "timeZoneStr": today.tzname() or "UTC",
+                "queryTime": query_time,
+                "dateStr": date_str,
+                "_": ts,
+            },
+        )
+        if resp and isinstance(resp, dict):
+            return resp.get("data") or {}
+        return {}
+
+    period_results = await asyncio.gather(
+        *(_fetch_energy_dim(dim) for dim, _ in period_dims),
+        return_exceptions=True,
+    )
+
+    energy_balance_field_map = {
+        "totalProductPower": "production_energy",
+        "totalSelfUsePower": "self_use_energy",
+        "totalOnGridPower": "feed_in_energy",
+        "totalBuyPower": "grid_import_energy",
+        "totalUsePower": "consumption_energy",
+        "selfProvide": "pv_self_consumption_energy",
+        "totalGeneratorPower": "generator_energy",
+        "totalBusinessGeneratorPower": "business_generator_energy",
+        "onGridPowerRatio": "feed_in_ratio",
+        "buyPowerRatio": "grid_import_ratio",
+        "selfUsePowerRatioByUse": "self_consumption_ratio",
+        "selfUsePowerRatioByProduct": "self_consumption_ratio_by_production",
+        "generatorEnergyRatioByUse": "generator_ratio",
+        "businessGeneratorEnergyRatioByUse": "business_generator_ratio",
+    }
+
+    for (_dim, prefix), period_data in zip(period_dims, period_results, strict=True):
+        if isinstance(period_data, Exception) or not isinstance(period_data, dict):
+            continue
+        if period_data.get("existMeter") is True:
+            has_meter = True
+        for api_key, suffix in energy_balance_field_map.items():
+            if api_key in period_data:
+                data[f"{prefix}_{suffix}"] = period_data.get(api_key)
+
+    values: dict[str, Any] = {}
+    for key, value in list(data.items()):
+        # Internal existence flags are not sensors
+        if key.startswith("exist"):
+            continue
+        # Drop meter-dependent keys when no meter is installed
+        if not has_meter and (
+            key in meter_only_keys or key.endswith(meter_only_suffixes)
+        ):
+            continue
+        if is_missing_value(value):
+            # Omit so the entity simply isn't created
+            continue
+        values[key] = parse_float_or_raw(value)
+
+    return {
+        "device_type": "plant",
+        "device_name": plant_name,
+        "device_id": plant_id,
+        # currency is metadata, not a sensor value — passed separately so the
+        # income sensor can resolve the correct ISO 4217 unit at runtime.
+        "currency": data.get("currency") or energy.get("currency"),
+        "values": values,
+    }

@@ -1,0 +1,15 @@
+{
+  "success": true,
+  "data": {
+    "dayPower": 15.4,
+    "monthPower": 320.5,
+    "totalPower": 12450.0,
+    "realTimePower": 4.25,
+    "dailyIncome": 3.85,
+    "totalIncome": 3112.5,
+    "co2Reduction": 12.4,
+    "treesPlanted": 17,
+    "currency": 4
+  }
+}
+

@@ -1,0 +1,37 @@
+{
+  "success": true,
+  "data": {
+    "flow": {
+      "nodes": [
+        {
+          "id": "grid_1",
+          "name": "neteco.pvms.partials.main.dm.detailInfo.curInfo.grid",
+          "value": "1.2"
+        },
+        {
+          "id": "meter_1",
+          "name": "neteco.pvms.devTypeLangKey.meter"
+        },
+        {
+          "id": "inv_1",
+          "name": "neteco.pvms.devTypeLangKey.string"
+        },
+        {
+          "id": "load_1",
+          "name": "neteco.pvms.KPI.kpiView.electricalLoad",
+          "value": "3.5"
+        }
+      ],
+      "links": [
+        {
+          "fromNode": "grid_1",
+          "toNode": "meter_1",
+          "flowing": "FORWARD",
+          "description": {
+            "value": "1.2 kW"
+          }
+        }
+      ]
+    }
+  }
+}

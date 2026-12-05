@@ -1,10 +1,33 @@
 {
-  "title": "FusionSolarPlus",
   "config": {
     "step": {
       "user": {
-        "title": "Login to FusionSolar",
-        "description": "# FusionSolarPlus\n\nPlease enter your FusionSolar credentials.\n\n If you wish to control the device, please enable installer access. This is not required if you only want to read data from the device.\n\n ## Disclaimer \n\n If you want to enable installer access please read the disclaimer that can be found [here]({disclaimer_url}).",
+        "title": "Select Login Method",
+        "description": "How do you want to connect to FusionSolar?\n\nEach login method gives you access to different devices and entities.",
+        "menu_options": {
+          "credentials": "Account Credentials (FusionSolar Web) (Recommended)",
+          "kiosk": "Kiosk URL"
+        }
+      },
+      "kiosk": {
+        "title": "Kiosk URL",
+        "description": "Connect using a FusionSolar Kiosk URL.\n\n### How to get your Kiosk URL:\n1. Log in to FusionSolar.\n2. Open the monitoring page of the plant (the page that usually loads automatically after you log in).\n3. In the top right corner, above the weather widget, click the **Kiosk** button.\n4. Copy the Kiosk URL shown there.\n\n> **Important:** You must have the **Owner** role for the specific plant. Any other role (such as **Installer**) will **not** show the Kiosk button.",
+        "data": {
+          "kiosk_url": "Kiosk URL",
+          "entity_mode": "Entity Mode"
+        }
+      },
+      "reconfigure": {
+        "title": "Update Kiosk URL",
+        "description": "Enter a new FusionSolar Kiosk URL for this plant.\n\n### How to get your Kiosk URL:\n1. Log in to FusionSolar.\n2. Open the monitoring page of the plant.\n3. In the top right corner, above the weather widget, click the **Kiosk** button and copy the URL.\n\n> **Important:** You must have the **Owner** role for the specific plant; any other role (such as **Installer**) will **not** show the Kiosk button.",
+        "data": {
+          "kiosk_url": "Kiosk URL",
+          "entity_mode": "Entity Mode"
+        }
+      },
+      "credentials": {
+        "title": "Account Credentials",
+        "description": "Enter your FusionSolar account credentials. Use the subdomain found in the URL when you log in to the FusionSolar website (e.g., uni001eu5, region01eu5).\n\nIf you wish to control devices (e.g., turn inverters on/off or change parameters), please enable installer access. This is not required if you only want to read data.\n\n## Disclaimer\n\nDevices operate at high voltages and currents. Changing the configuration may result in device damage, fire, sparks, or electric shock. If you want to enable installer access, please read the full disclaimer [here]({disclaimer_url}).",
         "data": {
           "username": "Username",
           "password": "Password",
@@ -12,39 +35,131 @@
           "installer": "Enable installer access. By checking this checkbox I confirm that I have read the installer disclaimer."
         }
       },
-      "choose_type": {
-        "title": "Device Type",
+      "select_plant": {
+        "title": "Select Plant",
+        "description": "Select the plant you want to integrate.",
         "data": {
-          "device_type": "What would you like to set up?"
+          "plant_id": "Select the plant below."
         }
       },
-      "select_device": {
-        "title": "Select Device",
+      "confirm_devices": {
+        "title": "Confirm Detected Devices",
+        "description": "The following devices were automatically detected for this plant:\n\n{devices_list}\n\nDo you want to add these devices automatically?",
         "data": {
-          "device_name": "Please select an device from your account"
+          "add_detected_devices": "Yes, add these devices",
+          "entity_mode": "Entity Mode"
+        }
+      },
+      "manual_device": {
+        "title": "Manually Add Device",
+        "description": "Enter the device details manually.",
+        "data": {
+          "device_id": "Device Serial Number",
+          "device_type": "Device Type"
         }
       }
     },
     "error": {
-      "invalid_auth": "Invalid username or password.",
-      "fetch_error": "Failed to fetch devices.",
-      "rate_limit": "Captcha API rate limited, please try again in 24 hours.",
-      "unknown": "Unknown error occurred."
+      "auth_failed": "Authentication failed. Please check your credentials.",
+      "cannot_connect": "Failed to connect to FusionSolar API.",
+      "invalid_kiosk_url": "Invalid Kiosk URL. Please verify that the URL contains a valid kiosk key (?kk=...).",
+      "unknown": "An unknown error occurred.",
+      "no_plants": "No plants found on this account."
     },
     "abort": {
-      "fetch_error": "Could not fetch device list from FusionSolar."
+      "already_configured": "This plant is already configured.",
+      "reconfigure_successful": "Kiosk URL updated successfully.",
+      "reconfigure_not_supported": "Reconfiguration is only supported for Kiosk entries.",
+      "wip": "This feature is a work in progress."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Reconfigure Device",
-        "description": "If you wish to control the device, please enable installer access. This is not required if you only want to read data from the device.\n\n ## Disclaimer \n\n If you want to enable installer access please read the disclaimer that can be found [here]({disclaimer_url}).",
+        "title": "Configure FusionSolar Plus V2",
+        "description": "Choose between **Simple** (essential entities only) and **Complex** (all entities including optimizers, phase metrics, and advanced settings). For Kiosk entries, you can also update the Kiosk URL.\n\nFor credential entries, enabling installer access unlocks device control entities (high voltage/fire risk — read the disclaimer [here]({disclaimer_url})).",
         "data": {
-          "username": "Username",
-          "password": "Password",
-          "subdomain": "Subdomain",
+          "kiosk_url": "Kiosk URL",
+          "entity_mode": "Entity Mode",
           "installer": "Enable installer access. By checking this checkbox I confirm that I have read the installer disclaimer."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to FusionSolar Kiosk. Please verify the URL.",
+      "invalid_kiosk_url": "Invalid Kiosk URL. Please verify that the URL contains a valid kiosk key (?kk=...).",
+      "unknown": "An unknown error occurred."
+    },
+    "abort": {
+      "not_supported": "Options editing is only supported for Kiosk entries."
+    }
+  },
+  "issues": {
+    "device_update_error": {
+      "title": "FusionSolar device update failed",
+      "description": "Failed to fetch data for **{device_name}** (ID: `{device_id}`).\n\nError: {error}\n\nThe device's entities will keep their last known values. The issue will be resolved automatically once the device is reachable again."
+    },
+    "kiosk_error": {
+      "title": "FusionSolar Kiosk URL not working",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Update Kiosk URL",
+            "description": "The Kiosk URL for **{plant_name}** is not working or has expired.\n\nError: `{error}`\n\nEnter a new Kiosk URL below. You can find it on the plant monitoring page in FusionSolar under the **Kiosk** button (top right, above the weather widget — requires the **Owner** role).",
+            "data": {
+              "kiosk_url": "Kiosk URL"
+            }
+          }
+        },
+        "error": {
+          "cannot_connect": "Failed to connect to FusionSolar Kiosk. Please verify the URL.",
+          "invalid_kiosk_url": "Invalid Kiosk URL. Please verify that the URL contains a valid kiosk key (?kk=...).",
+          "unknown": "An unknown error occurred."
+        }
+      }
+    },
+    "new_device_discovered": {
+      "title": "New device detected: {device_name}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Add New FusionSolar Device",
+            "description": "A new **{device_type}** (`{device_name}`, ID: `{device_id}`) was detected in your plant.\n\nChoose whether to add it to Home Assistant (reloads the integration) or ignore it.",
+            "data": {
+              "add_device": "Add this device to Home Assistant"
+            }
+          }
+        }
+      }
+    },
+    "migrate_v1_to_v2": {
+      "title": "Upgrade FusionSolarPlus to v2 ({entry_count} entries to migrate)",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Migrate FusionSolarPlus v1 to v2",
+            "description": "FusionSolarPlus v2 uses **one entry per plant** instead of one entry per device, and introduces new entity names and Simple/Complex modes.\n\n**Detected on your instance:**\n- Old entries ({entry_count}): {devices_summary}\n- Existing entities: {entity_count}\n- Account(s): {account_summary}\n\nIf you choose to keep your existing Entity IDs, your current `entity_id`s (including any custom renames), friendly names, dashboards, automations, and Energy Dashboard history will be preserved. Brand-new entities will use the new v2 names.\n\nNeed help or found a bug? Report issues at {issues_url}",
+            "data": {
+              "keep_legacy_entity_ids": "Keep my existing Entity IDs (Recommended)",
+              "entity_mode": "Entity mode for new entities"
+            }
+          },
+          "credentials": {
+            "title": "Confirm FusionSolar Credentials",
+            "description": "Verify or update your FusionSolar account credentials to complete the migration.",
+            "data": {
+              "username": "Username",
+              "password": "Password",
+              "subdomain": "Subdomain",
+              "installer": "Installer account"
+            }
+          }
+        },
+        "error": {
+          "auth_failed": "Authentication failed. Please check your username, password, and subdomain.",
+          "cannot_connect": "Could not connect to FusionSolar. Please try again.",
+          "no_plants": "No plants found on this FusionSolar account.",
+          "unknown": "An unexpected error occurred during migration."
         }
       }
     }

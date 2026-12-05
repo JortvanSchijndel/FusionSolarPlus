@@ -1,0 +1,23 @@
+{
+  "success": true,
+  "data": {
+    "list": [
+      {
+        "dn": "NE=11111111",
+        "stationName": "Home Solar",
+        "stationAddr": "Main Street 1",
+        "capacity": 5.5,
+        "contactPerson": "Solar Owner"
+      },
+      {
+        "dn": "NE=22222222",
+        "stationName": "Summer Cabin",
+        "stationAddr": "Beach Road 42",
+        "capacity": 3.0,
+        "contactPerson": "Solar Owner"
+      }
+    ],
+    "total": 2
+  }
+}
+

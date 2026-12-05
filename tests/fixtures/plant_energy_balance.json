@@ -1,0 +1,18 @@
+{
+  "success": true,
+  "data": {
+    "existMeter": true,
+    "totalSelfUsePower": 8.2,
+    "totalOnGridPower": 7.2,
+    "totalBuyPower": 3.5,
+    "totalUsePower": 11.7,
+    "selfProvide": 70.1,
+    "buyPowerRatio": 29.9,
+    "selfUsePowerRatioByUse": 70.1,
+    "selfUsePowerRatioByProduct": 53.2,
+    "xAxis": ["00:00", "01:00", "02:00", "12:00"],
+    "chargePower": ["0.0", "0.0", "0.0", "1.5"],
+    "dischargePower": ["0.5", "0.4", "0.3", "0.0"]
+  }
+}
+

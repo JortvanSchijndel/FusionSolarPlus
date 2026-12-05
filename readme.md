@@ -1,5 +1,5 @@
 
-![Logo](https://raw.githubusercontent.com/JortvanSchijndel/FusionSolarPlus/refs/heads/master/custom_components/fusionsolarplus/brand/logo.png)
+![Logo](https://raw.githubusercontent.com/JortvanSchijndel/FusionSolarPlus/refs/heads/master/branding/logo.png)
 
 <table align="center" border="0">
   <tr>
@@ -27,12 +27,8 @@
 </table>
 
 ___
-> [!NOTE] 
-> For some development (e.g. batteries, optimizers & car chargers) I will need access to an account which has access to (one of) these devices. 
-> If you are willing to help by granting me access to your account, please [open an issue](https://github.com/JortvanSchijndel/FusionSolarPlus/issues).
-
 # FusionSolarPlus
-This integration brings full FusionSolar support to Home Assistant, with entities for plants, inverters, and more. It authenticates using your FusionSolar username and password. No northbound API, OpenAPI, or kiosk URL required. I originally built it as a custom Python script that sent data via MQTT, but realizing others might want a Home Assistant integration with full entity support, I ported it with AI assistance into a proper integration for easier use.
+This integration brings full FusionSolar support to Home Assistant, with entities for plants, inverters, and more. It authenticates using your FusionSolar username and password or using a kiosk URL. I originally built it as a custom Python script that sent data via MQTT, but realizing others might want a Home Assistant integration with full entity support, I ported it with AI into a proper integration for easier use.
 
 ## Setup
 Click the button below and download the FusionSolarPlus integration.
@@ -41,17 +37,17 @@ Click the button below and download the FusionSolarPlus integration.
 
 Once installed:
 
-1. Restart Home Assistant and head over to **Settings » Devices & Services.**  
-2. Click on **"Add Integration."**  
-3. Search for **"FusionSolarPlus."**  
-4. Enter your FusionSolar username, password and subdomain.
-5. Select the device type you want to add, then choose the specific device.
+1. Click on **"Add Integration"** and search for **"FusionSolarPlus."**
+2. Choose **Credentials** (username, password, and subdomain) or **Kiosk URL**.
+3. Select your **Plant** — all devices in that plant are discovered and added automatically.
+4. Choose between **Simple** (essential entities) or **Complex** (all entities), and optionally enable **Installer access** if you want to control devices or change configuration settings.
 
-Repeat step 2 - 5 for each of the devices you want to add.
+> [!WARNING]
+> Some regional subdomains (such as `intl`, `la5`, and `jp5`) may not work currently due to regional login/endpoint differences.
 
 # Energy Dashboard
 
-FusionSolarPlus is fully compatible with the integrated Home Assistant energy dashboard. Please make sure you’ve already added the correct device types (See step 2-5 above). 
+FusionSolarPlus is fully compatible with the integrated Home Assistant energy dashboard. 
 
 When configuring the energy dashboard you need to provide the following settings:
 
@@ -64,1283 +60,306 @@ When configuring the energy dashboard you need to provide the following settings
 | **Solar Panels**         | Solar Production                 |   Inverter   | Daily Energy (for each inverter) |
 # Entities
 
+During setup (and later by clicking **Configure** on the integration entry), you can choose between two **Entity Modes**:
+- **Simple**: Creates only the essential everyday monitoring and Energy Dashboard entities (hides optimizers, per-PV-string sensors, per-phase voltages/currents/powers, reactive power, power factor, battery module/pack details, and advanced EMMA settings).
+- **Complex**: Creates **all** available entities for every supported device.
+
+> **Note:** **Complex** includes every entity listed in **Simple**, plus the additional **Complex-only** entities below.
+
+<!-- ENTITIES_START -->
 
 <details>
-<summary>Click here to see the list of entities </summary>
+<summary><b>Supported Entities by Device (Simple vs Complex)</b></summary>
 
-<details>
-<summary><b><ins>Inverter</ins></b></summary>
+### Plant
+| Entity | Category | Mode | Unit |
+| :--- | :---: | :---: | :---: |
+| Real-time Power | Sensor | Simple | kW |
+| Monthly Energy | Sensor | Simple | kWh |
+| Total Energy | Sensor | Simple | kWh |
+| Today Income | Sensor | Simple | — |
+| Today Energy | Sensor | Simple | kWh |
+| Yearly Energy | Sensor | Simple | kWh |
+| Self Used Energy Today | Sensor | Simple | kWh |
+| Consumption Today | Sensor | Simple | kWh |
+| PV Self Consumption | Sensor | Simple | kWh |
+| PV Feed-In Energy | Sensor | Simple | kWh |
+| Imported Grid Energy | Sensor | Simple | kWh |
+| Total Consumption | Sensor | Simple | kWh |
+| Grid Import Ratio | Sensor | Complex | % |
+| Self Consumption Ratio | Sensor | Complex | % |
+| Self Consumption Ratio (by PV production) | Sensor | Complex | % |
+| Flow Solar Power | Sensor | Simple | kW |
+| Flow Battery Power | Sensor | Simple | kW |
+| Flow Load Power | Sensor | Simple | kW |
+| Flow Grid Power | Sensor | Simple | kW |
+| Daily Production Energy | Sensor | Complex | kWh |
+| Daily Feed-In Ratio | Sensor | Complex | % |
+| Daily Generator Energy | Sensor | Complex | kWh |
+| Daily Business Generator Energy | Sensor | Complex | kWh |
+| Daily Generator Energy Ratio | Sensor | Complex | % |
+| Daily Business Generator Energy Ratio | Sensor | Complex | % |
+| Previous Month Production Energy | Sensor | Complex | kWh |
+| Previous Month Self Used Energy | Sensor | Complex | kWh |
+| Previous Month Feed-In Energy | Sensor | Complex | kWh |
+| Previous Month Imported Grid Energy | Sensor | Complex | kWh |
+| Previous Month Consumption Energy | Sensor | Complex | kWh |
+| Previous Month PV Self Consumption | Sensor | Complex | kWh |
+| Previous Month Generator Energy | Sensor | Complex | kWh |
+| Previous Month Business Generator Energy | Sensor | Complex | kWh |
+| Previous Month Feed-In Ratio | Sensor | Complex | % |
+| Previous Month Grid Import Ratio | Sensor | Complex | % |
+| Previous Month Self Consumption Ratio | Sensor | Complex | % |
+| Previous Month Self Consumption Ratio (by PV production) | Sensor | Complex | % |
+| Previous Month Generator Energy Ratio | Sensor | Complex | % |
+| Previous Month Business Generator Energy Ratio | Sensor | Complex | % |
+| Current Month Production Energy | Sensor | Complex | kWh |
+| Current Month Self Used Energy | Sensor | Complex | kWh |
+| Current Month Feed-In Energy | Sensor | Complex | kWh |
+| Current Month Imported Grid Energy | Sensor | Complex | kWh |
+| Current Month Consumption Energy | Sensor | Complex | kWh |
+| Current Month PV Self Consumption | Sensor | Complex | kWh |
+| Current Month Generator Energy | Sensor | Complex | kWh |
+| Current Month Business Generator Energy | Sensor | Complex | kWh |
+| Current Month Feed-In Ratio | Sensor | Complex | % |
+| Current Month Grid Import Ratio | Sensor | Complex | % |
+| Current Month Self Consumption Ratio | Sensor | Complex | % |
+| Current Month Self Consumption Ratio (by PV production) | Sensor | Complex | % |
+| Current Month Generator Energy Ratio | Sensor | Complex | % |
+| Current Month Business Generator Energy Ratio | Sensor | Complex | % |
+| Yearly Production Energy | Sensor | Complex | kWh |
+| Yearly Self Used Energy | Sensor | Complex | kWh |
+| Yearly Feed-In Energy | Sensor | Complex | kWh |
+| Yearly Imported Grid Energy | Sensor | Complex | kWh |
+| Yearly Consumption Energy | Sensor | Complex | kWh |
+| Yearly PV Self Consumption | Sensor | Complex | kWh |
+| Yearly Generator Energy | Sensor | Complex | kWh |
+| Yearly Business Generator Energy | Sensor | Complex | kWh |
+| Yearly Feed-In Ratio | Sensor | Complex | % |
+| Yearly Grid Import Ratio | Sensor | Complex | % |
+| Yearly Self Consumption Ratio | Sensor | Complex | % |
+| Yearly Self Consumption Ratio (by PV production) | Sensor | Complex | % |
+| Yearly Generator Energy Ratio | Sensor | Complex | % |
+| Yearly Business Generator Energy Ratio | Sensor | Complex | % |
+| Lifetime Production Energy | Sensor | Complex | kWh |
+| Lifetime Self Used Energy | Sensor | Complex | kWh |
+| Lifetime Feed-In Energy | Sensor | Complex | kWh |
+| Lifetime Imported Grid Energy | Sensor | Complex | kWh |
+| Lifetime Consumption Energy | Sensor | Complex | kWh |
+| Lifetime PV Self Consumption | Sensor | Complex | kWh |
+| Lifetime Generator Energy | Sensor | Complex | kWh |
+| Lifetime Business Generator Energy | Sensor | Complex | kWh |
+| Lifetime Feed-In Ratio | Sensor | Complex | % |
+| Lifetime Grid Import Ratio | Sensor | Complex | % |
+| Lifetime Self Consumption Ratio | Sensor | Complex | % |
+| Lifetime Self Consumption Ratio (by PV production) | Sensor | Complex | % |
+| Lifetime Generator Energy Ratio | Sensor | Complex | % |
+| Lifetime Business Generator Energy Ratio | Sensor | Complex | % |
 
-<p><b>Inverter Signals</b></p>
-<table>
-   <tr>
-      <td align="center"><b>#</b></td>
-      <td><b>Entity Display Name</b></td>
-      <td align="center"><b>Unit</b></td>
-   </tr>
-   <tr>
-      <td align="center">1</td>
-      <td>Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">2</td>
-      <td>Power Factor</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">3</td>
-      <td>Output Mode</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">4</td>
-      <td>Last Startup Time</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">5</td>
-      <td>Last Shutdown Time</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">6</td>
-      <td>Daily Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">7</td>
-      <td>Total Energy Produced</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">8</td>
-      <td>Current Active Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">9</td>
-      <td>Reactive Power</td>
-      <td align="center">kvar</td>
-   </tr>
-   <tr>
-      <td align="center">10</td>
-      <td>Rated Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">11</td>
-      <td>Grid Frequency</td>
-      <td align="center">Hz</td>
-   </tr>
-   <tr>
-      <td align="center">12</td>
-      <td>Phase A Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">13</td>
-      <td>Phase B Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">14</td>
-      <td>Phase C Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">15</td>
-      <td>Phase A Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">16</td>
-      <td>Phase B Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">17</td>
-      <td>Phase C Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">18</td>
-      <td>Temperature</td>
-      <td align="center">°C</td>
-   </tr>
-   <tr>
-      <td align="center">19</td>
-      <td>Insulation Resistance</td>
-      <td align="center">MΩ</td>
-   </tr>
-</table>
+### Inverter
+| Entity | Category | Mode | Unit |
+| :--- | :---: | :---: | :---: |
+| Active power | Sensor | Simple | kW |
+| Cumulative energy | Sensor | Simple | kWh |
+| Daily energy | Sensor | Simple | kWh |
+| Grid frequency | Sensor | Complex | Hz |
+| Grid phase A current | Sensor | Complex | A |
+| Grid phase B current | Sensor | Complex | A |
+| Grid phase C current | Sensor | Complex | A |
+| Grid voltage | Sensor | Complex | V |
+| Insulation resistance | Diagnostic | Complex | MΩ |
+| Internal temperature | Sensor | Simple | °C |
+| Inverter efficiency | Sensor | Simple | % |
+| Inverter rated power | Diagnostic | Complex | kW |
+| Inverter startup time | Diagnostic | Simple | — |
+| Inverter shutdown time | Diagnostic | Simple | — |
+| Inverter status | Sensor | Simple | — |
+| Output mode | Sensor | Complex | — |
+| Output reactive power | Sensor | Complex | kvar |
+| Phase A voltage | Sensor | Complex | V |
+| Phase B voltage | Sensor | Complex | V |
+| Phase C voltage | Sensor | Complex | V |
+| Power factor | Sensor | Complex | — |
+| [PV {n}] Input Power | Sensor | Complex | W |
+| [PV {n}] Input Voltage | Sensor | Complex | V |
+| [PV {n}] Input Current | Sensor | Complex | A |
+| [Optimizer {n}] Output Power | Sensor | Complex | W |
+| [Optimizer {n}] Total Energy | Sensor | Complex | kWh |
+| [Optimizer {n}] Input Voltage | Sensor | Complex | V |
+| [Optimizer {n}] Running Status | Sensor | Complex | — |
+| [Optimizer {n}] Temperature | Sensor | Complex | °C |
+| [Optimizer {n}] Input Current | Sensor | Complex | A |
+| [Optimizer {n}] Output Voltage | Sensor | Complex | V |
+| [Optimizer {n}] Output Current | Sensor | Complex | A |
 
-<p><b>PV Signals</b></p>
-<table>
-   <tr>
-      <td align="center"><b>#</b></td>
-      <td><b>Entity Display Name</b></td>
-      <td align="center"><b>Unit</b></td>
-   </tr>
-   <tr>
-      <td align="center">1</td>
-      <td>[PV 1] Input Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">2</td>
-      <td>[PV 1] Input Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">3</td>
-      <td>[PV 1] Input Power</td>
-      <td align="center">W</td>
-   </tr>
-</table>
-<p><i>* [PV 1] can be [PV 1] to [PV 20] depending on your device.</i></p>
+### Power Sensor
+| Entity | Category | Mode | Unit |
+| :--- | :---: | :---: | :---: |
+| Meter Status | Sensor | Simple | — |
+| Positive Active Energy | Sensor | Simple | kWh |
+| Negative Active Energy | Sensor | Simple | kWh |
+| Reactive Power | Sensor | Complex | var |
+| Active Power | Sensor | Simple | W |
+| Power Factor | Sensor | Complex | — |
+| Phase A Active Power | Sensor | Complex | W |
+| Phase B Active Power | Sensor | Complex | W |
+| Phase C Active Power | Sensor | Complex | W |
+| Phase A Voltage | Sensor | Complex | V |
+| Phase B Voltage | Sensor | Complex | V |
+| Phase C Voltage | Sensor | Complex | V |
+| Phase A Current | Sensor | Complex | A |
+| Phase B Current | Sensor | Complex | A |
+| Phase C Current | Sensor | Complex | A |
+| Grid Frequency | Sensor | Complex | Hz |
+| Communication Status | Diagnostic | Complex | — |
+| AB Line Voltage | Sensor | Complex | V |
+| BC Line Voltage | Sensor | Complex | V |
+| CA Line Voltage | Sensor | Complex | V |
+| Active Power (DTSU) | Sensor | Simple | kW |
+| Reactive Power (DTSU) | Sensor | Complex | kVar |
+| Phase A Active Power (DTSU) | Sensor | Complex | kW |
+| Phase B Active Power (DTSU) | Sensor | Complex | kW |
+| Phase C Active Power (DTSU) | Sensor | Complex | kW |
+| iAcMeter Status | Diagnostic | Complex | — |
+| iAcMeter IP Address | Diagnostic | Complex | — |
+| DTSU Communication Status | Diagnostic | Complex | — |
+| iAcMeter Mode | Diagnostic | Complex | — |
+| Meter Data Source | Diagnostic | Complex | — |
 
-<p><b>Optimizer Metrics</b></p>
-<table>
-   <tr>
-      <td align="center"><b>#</b></td>
-      <td><b>Entity Display Name</b></td>
-      <td align="center"><b>Unit</b></td>
-   </tr>
-   <tr>
-      <td align="center">1</td>
-      <td>Output Power</td>
-      <td align="center">W</td>
-   </tr>
-   <tr>
-      <td align="center">2</td>
-      <td>Total Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">3</td>
-      <td>Input Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">4</td>
-      <td>Running Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">5</td>
-      <td>Temperature</td>
-      <td align="center">°C</td>
-   </tr>
-   <tr>
-      <td align="center">6</td>
-      <td>SN</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">7</td>
-      <td>Optimizer Number</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">8</td>
-      <td>Output Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">9</td>
-      <td>Input Current</td>
-      <td align="center">A</td>
-   </tr>
-</table>
-</details>
+### Battery
+| Entity | Category | Mode | Unit |
+| :--- | :---: | :---: | :---: |
+| Running Status | Sensor | Simple | — |
+| Charge/Discharge Power | Sensor | Simple | W |
+| Bus Voltage | Sensor | Complex | V |
+| SOC | Sensor | Simple | % |
+| Total Charge Energy | Sensor | Simple | kWh |
+| Total Discharge Energy | Sensor | Simple | kWh |
+| Daily Charge Energy | Sensor | Simple | kWh |
+| Daily Discharge Energy | Sensor | Simple | kWh |
+| Battery Temperature | Sensor | Simple | °C |
+| [Module {n} - BP {bp}] Voltage | Sensor | Complex | V |
+| [Module {n} - BP {bp}] SOC | Sensor | Complex | % |
+| [Module {n} - BP {bp}] Charge/Discharge Power | Sensor | Complex | kW |
+| [Module {n} - BP {bp}] Maximum Temperature | Sensor | Complex | °C |
+| [Module {n} - BP {bp}] Minimum Temperature | Sensor | Complex | °C |
+| [Module {n} - BP {bp}] Total Discharge Energy | Sensor | Complex | kWh |
+| [Module {n} - BP {bp}] Operating Status | Sensor | Complex | — |
+| [Module {n} - BP {bp}] Battery Health Check | Diagnostic | Complex | — |
+| [Module {n} - BP {bp}] Heating Status | Diagnostic | Complex | — |
+| [Module {n}] SOC | Sensor | Complex | % |
+| [Module {n}] Charge/Discharge Power | Sensor | Complex | kW |
+| [Module {n}] Internal Temperature | Sensor | Complex | °C |
+| [Module {n}] Daily Charge Energy | Sensor | Complex | kWh |
+| [Module {n}] Daily Discharge Energy | Sensor | Complex | kWh |
+| [Module {n}] Total Discharge Energy | Sensor | Complex | kWh |
+| [Module {n}] Total Charge Energy | Sensor | Complex | kWh |
+| [Module {n}] Bus Voltage | Sensor | Complex | V |
+| [Module {n}] Bus Current | Sensor | Complex | A |
+| [Module {n}] Working Status | Sensor | Complex | — |
+| [Module {n}] FE Connection | Diagnostic | Complex | — |
 
-<details>
-<summary><b><ins>Battery</ins></b></summary>
+### EMMA
+| Entity | Category | Mode | Unit |
+| :--- | :---: | :---: | :---: |
+| Forward Active Energy | Sensor | Simple | kWh |
+| Reverse Active Energy | Sensor | Simple | kWh |
+| Reactive Power | Sensor | Complex | kvar |
+| Active Power | Sensor | Simple | kW |
+| Power Factor | Sensor | Complex | — |
+| Active Power Pa | Sensor | Complex | kW |
+| Active Power Pb | Sensor | Complex | kW |
+| Active Power Pc | Sensor | Complex | kW |
+| Phase A Voltage | Sensor | Complex | V |
+| Phase B Voltage | Sensor | Complex | V |
+| Phase C Voltage | Sensor | Complex | V |
+| Phase A Current | Sensor | Complex | A |
+| Phase B Current | Sensor | Complex | A |
+| Phase C Current | Sensor | Complex | A |
+| Peak Shaving | Sensor | Complex | — |
+| Backup Power SOC for Peak Shaving | Sensor | Complex | % |
+| Peak Power | Sensor | Complex | kW |
+| Allowed AC Charge Power | Sensor | Complex | kW |
+| Working Mode | Sensor | Simple | — |
+| Charge from AC | Sensor | Complex | — |
+| Grid Charge Cutoff SOC | Sensor | Complex | % |
+| Active Power Control Mode | Sensor | Complex | — |
+| Max Grid Feed-in Power | Sensor | Complex | kW |
+| Maximum Mains Power | Sensor | Complex | kW |
+| PV Power Priority | Sensor | Complex | — |
 
-<p><b>Battery Status Signals</b></p>
-<table>
-   <tr>
-      <td align="center"><b>#</b></td>
-      <td><b>Entity Display Name</b></td>
-      <td align="center"><b>Unit</b></td>
-   </tr>
-   <tr>
-      <td align="center">1</td>
-      <td>Operating Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">2</td>
-      <td>Charge/Discharge Mode</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">3</td>
-      <td>Rated Capacity</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">4</td>
-      <td>Backup Time</td>
-      <td align="center">min</td>
-   </tr>
-   <tr>
-      <td align="center">5</td>
-      <td>Energy Charged Today</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">6</td>
-      <td>Energy Discharged Today</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">7</td>
-      <td>Charge/Discharge Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">8</td>
-      <td>Bus Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">9</td>
-      <td>State of Charge</td>
-      <td align="center">%</td>
-   </tr>
-</table>
+### Backup Box
+| Entity | Category | Mode | Unit |
+| :--- | :---: | :---: | :---: |
+| Status | Sensor | Simple | — |
+| Grid A Phase Voltage | Sensor | Complex | V |
+| Grid B Phase Voltage | Sensor | Complex | V |
+| Grid C Phase Voltage | Sensor | Complex | V |
+| Phase A Voltage of Backup Load | Sensor | Complex | V |
+| Phase B Voltage of Backup Load | Sensor | Complex | V |
+| Phase C Voltage of Backup Load | Sensor | Complex | V |
+| Internal Ambient Temperature | Diagnostic | Simple | °C |
 
-<p><b>Battery Module Signals</b></p>
-<table>
-   <tr>
-      <td align="center"><b>#</b></td>
-      <td><b>Entity Display Name</b></td>
-      <td align="center"><b>Unit</b></td>
-   </tr>
-   <tr>
-      <td align="center">1</td>
-      <td>[Module 1] No.</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">2</td>
-      <td>[Module 1] Working Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">3</td>
-      <td>[Module 1] SN</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">4</td>
-      <td>[Module 1] Software Version</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">5</td>
-      <td>[Module 1] SOC</td>
-      <td align="center">%</td>
-   </tr>
-   <tr>
-      <td align="center">6</td>
-      <td>[Module 1] Charge and Discharge Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">7</td>
-      <td>[Module 1] Internal Temperature</td>
-      <td align="center">°C</td>
-   </tr>
-   <tr>
-      <td align="center">8</td>
-      <td>[Module 1] Daily Charge Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">9</td>
-      <td>[Module 1] Daily Discharge Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">10</td>
-      <td>[Module 1] Total Discharge Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">11</td>
-      <td>[Module 1] Bus Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">12</td>
-      <td>[Module 1] Bus Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">13</td>
-      <td>[Module 1] FE Connection</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">14</td>
-      <td>[Module 1] Total Charge Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">15</td>
-      <td>[Module 1] Battery Pack 1 No.</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">16</td>
-      <td>[Module 1] Battery Pack 2 No.</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">17</td>
-      <td>[Module 1] Battery Pack 3 No.</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">18</td>
-      <td>[Module 1] Battery Pack 1 Firmware Version</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">19</td>
-      <td>[Module 1] Battery Pack 2 Firmware Version</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">20</td>
-      <td>[Module 1] Battery Pack 3 Firmware Version</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">21</td>
-      <td>[Module 1] Battery Pack 1 SN</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">22</td>
-      <td>[Module 1] Battery Pack 2 SN</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">23</td>
-      <td>[Module 1] Battery Pack 3 SN</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">24</td>
-      <td>[Module 1] Battery Pack 1 Operating Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">25</td>
-      <td>[Module 1] Battery Pack 2 Operating Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">26</td>
-      <td>[Module 1] Battery Pack 3 Operating Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">27</td>
-      <td>[Module 1] Battery Pack 1 Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">28</td>
-      <td>[Module 1] Battery Pack 2 Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">29</td>
-      <td>[Module 1] Battery Pack 3 Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">30</td>
-      <td>[Module 1] Battery Pack 1 Charge/Discharge Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">31</td>
-      <td>[Module 1] Battery Pack 2 Charge/Discharge Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">32</td>
-      <td>[Module 1] Battery Pack 3 Charge/Discharge Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">33</td>
-      <td>[Module 1] Battery Pack 1 Maximum Temperature</td>
-      <td align="center">°C</td>
-   </tr>
-   <tr>
-      <td align="center">34</td>
-      <td>[Module 1] Battery Pack 2 Maximum Temperature</td>
-      <td align="center">°C</td>
-   </tr>
-   <tr>
-      <td align="center">35</td>
-      <td>[Module 1] Battery Pack 3 Maximum Temperature</td>
-      <td align="center">°C</td>
-   </tr>
-   <tr>
-      <td align="center">36</td>
-      <td>[Module 1] Battery Pack 1 Minimum Temperature</td>
-      <td align="center">°C</td>
-   </tr>
-   <tr>
-      <td align="center">37</td>
-      <td>[Module 1] Battery Pack 2 Minimum Temperature</td>
-      <td align="center">°C</td>
-   </tr>
-   <tr>
-      <td align="center">38</td>
-      <td>[Module 1] Battery Pack 3 Minimum Temperature</td>
-      <td align="center">°C</td>
-   </tr>
-   <tr>
-      <td align="center">39</td>
-      <td>[Module 1] Battery Pack 1 SOC</td>
-      <td align="center">%</td>
-   </tr>
-   <tr>
-      <td align="center">40</td>
-      <td>[Module 1] Battery Pack 2 SOC</td>
-      <td align="center">%</td>
-   </tr>
-   <tr>
-      <td align="center">41</td>
-      <td>[Module 1] Battery Pack 3 SOC</td>
-      <td align="center">%</td>
-   </tr>
-   <tr>
-      <td align="center">42</td>
-      <td>[Module 1] Battery Pack 1 Total Discharge Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">43</td>
-      <td>[Module 1] Battery Pack 2 Total Discharge Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">44</td>
-      <td>[Module 1] Battery Pack 3 Total Discharge Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">45</td>
-      <td>[Module 1] Battery Pack 1 Battery Health Check</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">46</td>
-      <td>[Module 1] Battery Pack 2 Battery Health Check</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">47</td>
-      <td>[Module 1] Battery Pack 3 Battery Health Check</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">48</td>
-      <td>[Module 1] Battery Pack 1 Heating Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">49</td>
-      <td>[Module 1] Battery Pack 2 Heating Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">50</td>
-      <td>[Module 1] Battery Pack 3 Heating Status</td>
-      <td align="center"></td>
-   </tr>
-</table>
-<p><i>* [Module 1] can be [Module 1] to [Module 4] depending on your device.</i></p>
-</details>
-
-<details>
-<summary><b><ins>Power Sensor</ins></b></summary>
-
-<p><b>Power Sensor Signals</b></p>
-<table>
-   <tr>
-      <td align="center"><b>#</b></td>
-      <td><b>Entity Display Name</b></td>
-      <td align="center"><b>Unit</b></td>
-   </tr>
-   <tr>
-      <td align="center">1</td>
-      <td>Meter Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">2</td>
-      <td>Positive Active Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">3</td>
-      <td>Negative Active Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">4</td>
-      <td>Reactive Power</td>
-      <td align="center">var</td>
-   </tr>
-   <tr>
-      <td align="center">5</td>
-      <td>Active Power</td>
-      <td align="center">W</td>
-   </tr>
-   <tr>
-      <td align="center">6</td>
-      <td>Power Factor</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">7</td>
-      <td>Phase A Active Power</td>
-      <td align="center">W</td>
-   </tr>
-   <tr>
-      <td align="center">8</td>
-      <td>Phase B Active Power</td>
-      <td align="center">W</td>
-   </tr>
-   <tr>
-      <td align="center">9</td>
-      <td>Phase C Active Power</td>
-      <td align="center">W</td>
-   </tr>
-   <tr>
-      <td align="center">10</td>
-      <td>Phase A Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">11</td>
-      <td>Phase B Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">12</td>
-      <td>Phase C Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">13</td>
-      <td>Phase A Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">14</td>
-      <td>Phase B Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">15</td>
-      <td>Phase C Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">16</td>
-      <td>Grid Frequency</td>
-      <td align="center">Hz</td>
-   </tr>
-</table>
-
-<p><b>Emma A02 Signals</b></p>
-<table>
-   <tr>
-      <td align="center"><b>#</b></td>
-      <td><b>Entity Display Name</b></td>
-      <td align="center"><b>Unit</b></td>
-   </tr>
-   <tr>
-      <td align="center">1</td>
-      <td>Forward Active Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">2</td>
-      <td>Reverse Active Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">3</td>
-      <td>Reactive Power</td>
-      <td align="center">kvar</td>
-   </tr>
-   <tr>
-      <td align="center">4</td>
-      <td>Active Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">5</td>
-      <td>Power Factor</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">6</td>
-      <td>Phase A Active Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">7</td>
-      <td>Phase B Active Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">8</td>
-      <td>Phase C Active Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">9</td>
-      <td>Phase A Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">10</td>
-      <td>Phase B Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">11</td>
-      <td>Phase C Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">12</td>
-      <td>Phase A Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">13</td>
-      <td>Phase B Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">14</td>
-      <td>Phase C Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">15</td>
-      <td>RS485-2 Port Mode</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">16</td>
-      <td>WiFi Signal Strength</td>
-      <td align="center">dBm</td>
-   </tr>
-   <tr>
-      <td align="center">17</td>
-      <td>Signal Strength</td>
-      <td align="center">dBm</td>
-   </tr>
-</table>
-
-<p><b>DTSU666-FE Signals</b></p>
-<table>
-   <tr>
-      <td align="center"><b>#</b></td>
-      <td><b>Entity Display Name</b></td>
-      <td align="center"><b>Unit</b></td>
-   </tr>
-   <tr>
-      <td align="center">1</td>
-      <td>Communication Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">2</td>
-      <td>AB Line Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">3</td>
-      <td>BC Line Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">4</td>
-      <td>CA Line Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">5</td>
-      <td>Phase A Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">6</td>
-      <td>Phase B Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">7</td>
-      <td>Phase C Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">8</td>
-      <td>Phase A Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">9</td>
-      <td>Phase B Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">10</td>
-      <td>Phase C Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">11</td>
-      <td>Active Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">12</td>
-      <td>Reactive Power</td>
-      <td align="center">kVar</td>
-   </tr>
-   <tr>
-      <td align="center">13</td>
-      <td>Power Factor</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">14</td>
-      <td>Phase A Active Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">15</td>
-      <td>Phase B Active Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">16</td>
-      <td>Phase C Active Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">17</td>
-      <td>iAcMeter</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">18</td>
-      <td>iAcMeter IP</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">19</td>
-      <td>Comm Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">20</td>
-      <td>iAcMeter Mode</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">21</td>
-      <td>Meter Data Source</td>
-      <td align="center"></td>
-   </tr>
-</table>
-</details>
-
-<details>
-<summary><b><ins>Charger</ins></b></summary>
-
-<p><b>Charging Pile Signals</b></p>
-<table>
-   <tr>
-      <td align="center"><b>#</b></td>
-      <td><b>Entity Display Name</b></td>
-      <td align="center"><b>Unit</b></td>
-   </tr>
-   <tr>
-      <td align="center">1</td>
-      <td>Connector Number</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">2</td>
-      <td>Connector Type</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">3</td>
-      <td>Rated Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">4</td>
-      <td>Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">5</td>
-      <td>Relay Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">6</td>
-      <td>Connector Temp</td>
-      <td align="center">°C</td>
-   </tr>
-   <tr>
-      <td align="center">7</td>
-      <td>Phase A Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">8</td>
-      <td>Phase C Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">9</td>
-      <td>Phase B Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">10</td>
-      <td>Output Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">11</td>
-      <td>PWM Duty</td>
-      <td align="center">%</td>
-   </tr>
-   <tr>
-      <td align="center">12</td>
-      <td>Connector Lock</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">13</td>
-      <td>Working Mode</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">14</td>
-      <td>Departure Time</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">15</td>
-      <td>Planned Charge Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">16</td>
-      <td>Connection Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">17</td>
-      <td>Charging Duration</td>
-      <td align="center">s</td>
-   </tr>
-</table>
-
-<p><b>Charger Device Signals</b></p>
-<table>
-   <tr>
-      <td align="center"><b>#</b></td>
-      <td><b>Entity Display Name</b></td>
-      <td align="center"><b>Unit</b></td>
-   </tr>
-   <tr>
-      <td align="center">1</td>
-      <td>FW Version</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">2</td>
-      <td>HW Version</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">3</td>
-      <td>Serial Number</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">4</td>
-      <td>Rated Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">5</td>
-      <td>Phase A Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">6</td>
-      <td>Phase B Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">7</td>
-      <td>Phase C Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">8</td>
-      <td>Model</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">9</td>
-      <td>Total Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">10</td>
-      <td>Charger Temp</td>
-      <td align="center">°C</td>
-   </tr>
-   <tr>
-      <td align="center">11</td>
-      <td>Port Count</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">12</td>
-      <td>Bluetooth Name</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">13</td>
-      <td>Device Status</td>
-      <td align="center"></td>
-   </tr>
-</table>
-</details>
-
-<details>
-<summary><b><ins>Plant</ins></b></summary>
-
-<p><b>Plant Signals</b></p>
-<table>
-   <tr>
-      <td align="center"><b>#</b></td>
-      <td><b>Entity Display Name</b></td>
-      <td align="center"><b>Unit</b></td>
-   </tr>
-   <tr>
-      <td align="center">1</td>
-      <td>Monthly Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">2</td>
-      <td>Total Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">3</td>
-      <td>Today Income</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">4</td>
-      <td>Today Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">5</td>
-      <td>Yearly Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">6</td>
-      <td>Self Used Energy Today</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">7</td>
-      <td>Consumption Today</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">8</td>
-      <td>PV Self Consumption</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">9</td>
-      <td>PV Feed-In Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">10</td>
-      <td>Imported Grid Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">11</td>
-      <td>Total Consumption</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">12</td>
-      <td>Grid Import Ratio</td>
-      <td align="center">%</td>
-   </tr>
-   <tr>
-      <td align="center">13</td>
-      <td>Self Consumption Ratio</td>
-      <td align="center">%</td>
-   </tr>
-   <tr>
-      <td align="center">14</td>
-      <td>Self Consumption Ratio (by PV production)</td>
-      <td align="center">%</td>
-   </tr>
-   <tr>
-      <td align="center">15</td>
-      <td>Flow Solar Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">16</td>
-      <td>Flow Battery Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">17</td>
-      <td>Flow Load Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">18</td>
-      <td>Flow Buy Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">19</td>
-      <td>Daily Total Consumption</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">20</td>
-      <td>Daily Imported Grid Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">21</td>
-      <td>Daily PV Feed-In Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">22</td>
-      <td>Daily Self Used Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-</table>
-</details>
-
-<details>
-<summary><b><ins>BackupBox</ins></b></summary>
-
-<p><b>BackupBox Signals</b></p>
-<table>
-   <tr>
-      <td align="center"><b>#</b></td>
-      <td><b>Entity Display Name</b></td>
-      <td align="center"><b>Unit</b></td>
-   </tr>
-   <tr>
-      <td align="center">1</td>
-      <td>Status</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">2</td>
-      <td>Grid A Phase Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">3</td>
-      <td>Grid B Phase Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">4</td>
-      <td>Grid C Phase Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">5</td>
-      <td>Phase A Voltage of Backup Load</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">6</td>
-      <td>Phase B Voltage of Backup Load</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">7</td>
-      <td>Phase C Voltage of Backup Load</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">8</td>
-      <td>Internal Ambient Temperature</td>
-      <td align="center">°C</td>
-   </tr>
-</table>
-</details>
-
-<details>
-<summary><b><ins>EMMA</ins></b></summary>
-
-<p><b>EMMA Signals</b></p>
-<table>
-   <tr>
-      <td align="center"><b>#</b></td>
-      <td><b>Entity Display Name</b></td>
-      <td align="center"><b>Unit</b></td>
-   </tr>
-   <tr>
-      <td align="center">1</td>
-      <td>Forward Active Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">2</td>
-      <td>Reverse Active Energy</td>
-      <td align="center">kWh</td>
-   </tr>
-   <tr>
-      <td align="center">3</td>
-      <td>Reactive Power</td>
-      <td align="center">kvar</td>
-   </tr>
-   <tr>
-      <td align="center">4</td>
-      <td>Active Power</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">5</td>
-      <td>Power Factor</td>
-      <td align="center"></td>
-   </tr>
-   <tr>
-      <td align="center">6</td>
-      <td>Active Power Pa</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">7</td>
-      <td>Active Power Pb</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">8</td>
-      <td>Active Power Pc</td>
-      <td align="center">kW</td>
-   </tr>
-   <tr>
-      <td align="center">9</td>
-      <td>Phase A Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">10</td>
-      <td>Phase B Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">11</td>
-      <td>Phase C Voltage</td>
-      <td align="center">V</td>
-   </tr>
-   <tr>
-      <td align="center">12</td>
-      <td>Phase A Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">13</td>
-      <td>Phase B Current</td>
-      <td align="center">A</td>
-   </tr>
-   <tr>
-      <td align="center">14</td>
-      <td>Phase C Current</td>
-      <td align="center">A</td>
-   </tr>
-</table>
-</details>
+### Car Charger
+| Entity | Category | Mode | Unit |
+| :--- | :---: | :---: | :---: |
+| Connector Type | Diagnostic | Complex | — |
+| Rated Output Power | Diagnostic | Complex | kW |
+| Status | Sensor | Simple | — |
+| Relay Status | Diagnostic | Complex | — |
+| Connector Temperature | Sensor | Complex | °C |
+| Phase A Current | Sensor | Complex | A |
+| Phase B Current | Sensor | Complex | A |
+| Phase C Current | Sensor | Complex | A |
+| Output Power | Sensor | Simple | kW |
+| PWM Duty | Sensor | Complex | % |
+| Connector Lock | Diagnostic | Complex | — |
+| Working Mode | Sensor | Complex | — |
+| Departure Time | Sensor | Complex | — |
+| Planned Charge Energy | Sensor | Complex | kWh |
+| Connection Status | Diagnostic | Simple | — |
+| Charging Duration | Sensor | Simple | s |
+| Energy Charged | Sensor | Simple | kWh |
+| Hardware Version | Diagnostic | Complex | — |
+| Rated Power | Diagnostic | Complex | kW |
+| Phase A Voltage | Sensor | Complex | V |
+| Phase B Voltage | Sensor | Complex | V |
+| Phase C Voltage | Sensor | Complex | V |
+| Total Energy | Sensor | Simple | kWh |
+| Charger Temperature | Sensor | Complex | °C |
+| Bluetooth Name | Diagnostic | Complex | — |
+| Device Status | Diagnostic | Simple | — |
 
 </details>
+
+<!-- ENTITIES_END -->
 
 # Issues
 If you encounter any problems while using the integration, please [open an issue](https://github.com/JortvanSchijndel/FusionSolarPlus/issues).
-Be sure to include as much relevant information as possible, this helps with troubleshooting and speeds up the resolution process.
+Be sure to include as much relevant information as possible, this helps with troubleshooting and speeds up the process.
 
 # Development
 
 To contribute or run FusionSolarPlus locally, follow these steps:
 
-1. **Install VS Code:**  
-   [Download and install Visual Studio Code](https://code.visualstudio.com/).
-
-2. **Install Docker:**  
-   [Download and install Docker](https://docs.docker.com/get-docker/).
-
-3. **Clone the repository:**
+1. **Clone the repository:**
    ```bash
    git clone https://github.com/JortvanSchijndel/FusionSolarPlus.git && cd FusionSolarPlus
    ```
-
-4. **Copy the dev container configuration:**
+2. **Open in VS Code or PyCharm Dev Container:**
+   - Run `code .`
+   - Open the Command Palette (`Cmd+Shift+P` / `Ctrl+Shift+P`) and select **`Dev Containers: Rebuild and Reopen in Container`**.
+4. **Run Home Assistant or Checks via `scripts/start`:**
    ```bash
-   cp .devcontainer/devcontainer.json.sample .devcontainer/devcontainer.json
+   ./scripts/start
    ```
+   Available options:
+   - **`1` / `2` / `3`**: Start a local Home Assistant instance on `http://localhost:8123` (latest release, beta, or currently installed version).
+   - **`4` (`./scripts/start test`)**: Run the full `pytest` test suite (`tests/`).
+   - **`5` (`./scripts/start check`)**: Run the **Pre-Release Check** (runs all `pytest` tests, formats with `ruff format`, and lints with `ruff check`).
 
-5. **Open the project in VS Code:**
-   ```bash
-   code .
-   ```
-
-6. **Start the development container:**
-   - Open the Command Palette (Mac: `Cmd+Shift+P`, Windows/Linux: `Ctrl+Shift+P`)
-   - Type `Dev Containers: Rebuild and Reopen in Container` and press Enter.
-
-This will set up a reproducible development environment with all dependencies installed and Home Assistant will be accessible at http://localhost:8123.
+> [!IMPORTANT]
+> Before opening a Pull Request, you **must** run option **`5` (`./scripts/start check`)** and ensure all tests & `ruff` formatting/linting pass without errors.
 
 # ❤️ Sponsors
 Special thanks to my sponsors!<br>
@@ -1350,6 +369,6 @@ Special thanks to my sponsors!<br>
 <br>Want to join them? Check out my sponsor page [here!](https://github.com/sponsors/JortvanSchijndel)
 
 # Legal Notice
-This integration for Home Assistant uses a custom modified version of [FusionSolarPy](https://github.com/jgriss/FusionSolarPy).
+This integration for Home Assistant uses a custom heavily modified version of [FusionSolarPy](https://github.com/jgriss/FusionSolarPy).
 
 

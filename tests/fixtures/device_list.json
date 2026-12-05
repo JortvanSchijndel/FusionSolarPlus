@@ -1,0 +1,42 @@
+{
+  "success": true,
+  "data": [
+    {
+      "mocTypeName": "Inverter",
+      "dn": "NE=1001",
+      "name": "SUN2000-5KTL-M1",
+      "fdName": "Inverter-1",
+      "esnCode": "INV123456789",
+      "paramValues": {
+        "50009": "SUN2000-5KTL-M1",
+        "50010": "V100R001C00SPC140",
+        "50012": "INV123456789"
+      }
+    },
+    {
+      "mocTypeName": "Battery",
+      "dn": "NE=1002",
+      "name": "LUNA2000-10-S0",
+      "fdName": "Battery-1",
+      "esnCode": "BAT987654321",
+      "paramValues": {
+        "50009": "LUNA2000",
+        "50010": "V100R002C00SPC110",
+        "50012": "BAT987654321"
+      }
+    },
+    {
+      "mocTypeName": "Power Sensor",
+      "dn": "NE=1003",
+      "name": "DTSU666-H",
+      "fdName": "PowerMeter-1",
+      "esnCode": "MET555555555",
+      "paramValues": {
+        "50009": "DTSU666-H",
+        "50010": "V1.0",
+        "50012": "MET555555555"
+      }
+    }
+  ]
+}
+

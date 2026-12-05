@@ -1,0 +1,7 @@
+{
+  "enableEncrypt": true,
+  "pubKey": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1234567890\n-----END PUBLIC KEY-----",
+  "timeStamp": "1730467890000",
+  "version": "v1"
+}
+

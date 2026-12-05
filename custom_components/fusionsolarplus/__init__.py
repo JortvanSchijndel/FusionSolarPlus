@@ -1,84 +1,248 @@
-import logging
-from homeassistant.helpers.device_registry import async_get as async_get_device_registry
-from .api.client import FusionSolarClient
-from functools import partial
+"""The FusionSolar Plus V2 integration.
 
+Handles config entry setup/unload for both credential-based and Kiosk accounts,
+triggers v1-to-v2 entity registry migration when upgrading, and registers
+plant/battery services such as ``fusionsolarplus.forced_charge_discharge``.
+"""
+
+import logging
+
+import voluptuous as vol
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
+
+from .api.fusionsolar_web.auth import FusionSolarAuth
+from .api.fusionsolar_web.endpoints.battery import forced_charge_discharge
+from .api.fusionsolar_web.http_client import FusionSolarHttpClient
 from .const import DOMAIN
-from .sensor import DeviceHandlerFactory
+from .coordinator import FusionSolarCoordinator, FusionSolarKioskCoordinator
+from .migration import (
+    get_v1_entries,
+    is_v1_entry,
+    migrate_entity_registry_for_entries,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[str] = ["sensor", "switch"]
+PLATFORMS: list[Platform] = [
+    Platform.SENSOR,
+    Platform.SWITCH,
+    Platform.NUMBER,
+    Platform.SELECT,
+]
+
+SERVICE_FORCED_CHARGE_DISCHARGE = "forced_charge_discharge"
+FORCED_CHARGE_DISCHARGE_SCHEMA = vol.Schema(
+    {
+        vol.Optional("device_id"): str,
+        vol.Required("mode"): vol.In(["charge", "discharge", "stop"]),
+        vol.Optional("setting_mode"): vol.In(["duration", "soc"]),
+        vol.Optional("power_kw"): vol.All(
+            vol.Coerce(float), vol.Range(min=0.0, max=100.0)
+        ),
+        vol.Optional("duration_minutes"): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=1440)
+        ),
+        vol.Optional("target_soc"): vol.All(
+            vol.Coerce(float), vol.Range(min=0.0, max=100.0)
+        ),
+    }
+)
 
 
-async def async_setup_entry(hass, entry):
-    entry.async_on_unload(entry.add_update_listener(update_listener))
+def _find_battery_target(
+    hass: HomeAssistant, target_device: str | None
+) -> tuple[FusionSolarCoordinator, str]:
+    """Locate the coordinator and battery deviceDn for forced charge/discharge."""
+    dev_reg = dr.async_get(hass)
+    resolved_ident: str | None = None
+    if target_device:
+        reg_dev = dev_reg.async_get(target_device)
+        if reg_dev:
+            for dom, ident in reg_dev.identifiers:
+                if dom == DOMAIN:
+                    resolved_ident = ident
+                    break
 
-    username = entry.options.get("username", entry.data["username"])
-    password = entry.options.get("password", entry.data["password"])
-    subdomain = entry.options.get("subdomain", entry.data.get("subdomain", "uni001eu5"))
+    candidates: list[tuple[FusionSolarCoordinator, str, str]] = []
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        coord = getattr(entry, "runtime_data", None)
+        if not isinstance(coord, FusionSolarCoordinator) or not coord.data:
+            continue
+        for dev_id, dev_data in coord.data.items():
+            if dev_data.get("device_type") != "battery":
+                continue
+            dev_dn = dev_data.get("device_dn") or dev_id
+            candidates.append((coord, dev_id, dev_dn))
 
-    client = await hass.async_add_executor_job(
-        partial(
-            FusionSolarClient,
-            username,
-            password,
-            captcha_model_path=hass,
-            huawei_subdomain=subdomain,
+    if not candidates:
+        raise ServiceValidationError("No FusionSolar battery device is loaded.")
+
+    if target_device:
+        for coord, dev_id, dev_dn in candidates:
+            if target_device in (dev_id, dev_dn) or resolved_ident in (dev_id, dev_dn):
+                if not coord.installer:
+                    raise ServiceValidationError(
+                        "Installer access must be enabled to control the battery."
+                    )
+                return coord, dev_dn
+        raise ServiceValidationError(f"Battery device '{target_device}' was not found.")
+
+    installer_candidates = [c for c in candidates if c[0].installer]
+    if not installer_candidates:
+        raise ServiceValidationError(
+            "Installer access must be enabled to control the battery."
         )
+    if len(installer_candidates) > 1:
+        raise ServiceValidationError(
+            "Multiple batteries found; please specify device_id."
+        )
+    return installer_candidates[0][0], installer_candidates[0][2]
+
+
+def _register_services(hass: HomeAssistant) -> None:
+    """Register integration services once."""
+    if hass.services.has_service(DOMAIN, SERVICE_FORCED_CHARGE_DISCHARGE):
+        return
+
+    async def handle_forced_charge_discharge(call: ServiceCall) -> None:
+        """Validate service parameters, resolve target battery, and dispatch command."""
+        mode: str = call.data["mode"]
+        setting_mode: str | None = call.data.get("setting_mode")
+        power_kw: float | None = call.data.get("power_kw")
+        duration_minutes: int | None = call.data.get("duration_minutes")
+        target_soc: float | None = call.data.get("target_soc")
+        target_device: str | None = call.data.get("device_id")
+
+        if mode in ("charge", "discharge"):
+            if power_kw is None:
+                raise ServiceValidationError(
+                    "power_kw is required for charge and discharge."
+                )
+            resolved_mode = (
+                setting_mode
+                if setting_mode is not None
+                else ("soc" if target_soc is not None else "duration")
+            )
+            if resolved_mode == "soc" and target_soc is None:
+                raise ServiceValidationError(
+                    "target_soc is required when setting_mode is 'soc'."
+                )
+            if resolved_mode == "duration" and duration_minutes is None:
+                raise ServiceValidationError(
+                    "duration_minutes is required when setting_mode is 'duration'."
+                )
+
+        coord, device_dn = _find_battery_target(hass, target_device)
+        await forced_charge_discharge(
+            coord.client,
+            device_dn,
+            mode=mode,
+            power_kw=power_kw,
+            duration_minutes=duration_minutes,
+            target_soc=target_soc,
+            setting_mode=setting_mode,
+        )
+        await coord.async_request_refresh()
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_FORCED_CHARGE_DISCHARGE,
+        handle_forced_charge_discharge,
+        schema=FORCED_CHARGE_DISCHARGE_SCHEMA,
     )
 
-    if DOMAIN not in hass.data:
-        hass.data[DOMAIN] = {}
 
-    hass.data[DOMAIN][entry.entry_id] = client
-
-    device_id = entry.data.get("device_id")
-    device_name = entry.data.get("device_name")
-    device_type = entry.data.get("device_type")
-
-    device_info = {
-        "identifiers": {(DOMAIN, str(device_id))},
-        "name": device_name,
-        "manufacturer": "FusionSolar",
-        "model": device_type or "Unknown",
-    }
-    hass.data[DOMAIN][f"{entry.entry_id}_device_info"] = device_info
-
-    try:
-        sensor_handler = DeviceHandlerFactory.create_handler(hass, entry, device_info)
-        coordinator = await sensor_handler.create_coordinator()
-
-        hass.data[DOMAIN][f"{entry.entry_id}_coordinator"] = coordinator
-        hass.data[DOMAIN][f"{entry.entry_id}_sensor_handler"] = sensor_handler
-    except Exception as e:
-        _LOGGER.error("Failed to create coordinator for device %s: %s", device_name, e)
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Set up FusionSolar Plus V2 from a config entry."""
+    if is_v1_entry(entry):
+        v1_entries = get_v1_entries(hass)
+        _LOGGER.warning(
+            "FusionSolarPlus v1 config entry '%s' (%s) cannot be loaded directly. "
+            "Please complete the migration repair issue.",
+            entry.title,
+            entry.entry_id,
+        )
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            "migrate_v1_to_v2",
+            is_fixable=True,
+            is_persistent=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="migrate_v1_to_v2",
+            translation_placeholders={"entry_count": str(len(v1_entries))},
+        )
         return False
 
-    device_registry = async_get_device_registry(hass)
-    device_registry.async_get_or_create(
-        config_entry_id=entry.entry_id,
-        identifiers={(DOMAIN, str(entry.data["device_id"]))},
-        manufacturer="FusionSolar",
-        name=entry.data["device_name"],
-        model=entry.data["device_type"],
-    )
+    login_type = entry.data.get("login_type", "credentials")
+
+    if login_type == "credentials":
+        session = async_create_clientsession(hass)
+        client = FusionSolarHttpClient(session, entry.data["subdomain"])
+        auth = FusionSolarAuth(client, entry.data["username"], entry.data["password"])
+        coord = FusionSolarCoordinator(hass, client, auth, entry)
+    elif login_type == "kiosk":
+        session = async_create_clientsession(hass)
+        coord = FusionSolarKioskCoordinator(hass, session, entry)
+    else:
+        _LOGGER.error("Unsupported login type: %s", login_type)
+        return False
+
+    # Initial data fetch
+    await coord.async_config_entry_first_refresh()
+
+    # If this entry was created by the v1 -> v2 migration flow, migrate entity
+    # registry entries before platforms set up their entities so existing
+    # entity_ids and user customizations are preserved in place.
+    v1_entry_ids: list[str] = list(entry.data.get("_v1_migrate_entry_ids") or [])
+    if v1_entry_ids:
+        coord_device_ids = set((coord.data or {}).keys())
+        v1_entries_to_migrate = [
+            e
+            for eid in v1_entry_ids
+            if (e := hass.config_entries.async_get_entry(eid)) is not None
+            and is_v1_entry(e)
+            and (
+                not coord_device_ids
+                or str(e.data.get("device_id", "")) in coord_device_ids
+            )
+        ]
+        if v1_entries_to_migrate:
+            keep_legacy = bool(entry.data.get("keep_legacy_entity_ids", True))
+            stats = migrate_entity_registry_for_entries(
+                hass,
+                v1_entries_to_migrate,
+                entry,
+                {},
+                keep_legacy_entity_ids=keep_legacy,
+            )
+            _LOGGER.info("v1 -> v2 entity migration stats: %s", stats)
+            for old_entry in v1_entries_to_migrate:
+                await hass.config_entries.async_remove(old_entry.entry_id)
+
+        cleaned_data = dict(entry.data)
+        cleaned_data.pop("_v1_migrate_entry_ids", None)
+        hass.config_entries.async_update_entry(entry, data=cleaned_data)
+
+    entry.runtime_data = coord
+    _register_services(hass)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     return True
 
 
-async def update_listener(hass, entry):
-    await hass.config_entries.async_reload(entry.entry_id)
-
-
-async def async_unload_entry(hass, entry):
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Unload a config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-
-    if unload_ok:
-        hass.data[DOMAIN].pop(f"{entry.entry_id}_coordinator", None)
-        hass.data[DOMAIN].pop(f"{entry.entry_id}_sensor_handler", None)
-        hass.data[DOMAIN].pop(entry.entry_id, None)
-
+    if unload_ok and entry.runtime_data:
+        client = getattr(entry.runtime_data, "client", None)
+        if client:
+            await client.close()
     return unload_ok

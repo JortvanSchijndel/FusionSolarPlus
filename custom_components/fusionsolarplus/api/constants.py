@@ -1,3 +1,9 @@
+"""Signal ID lists for LUNA2000 battery modules (modules 1-4).
+
+Each module exposes 51 ``query-battery-dc`` signal IDs covering module-level
+totals, DC/DC converter telemetry, and up to three battery packs per module.
+"""
+
 MODULE_SIGNALS = {
     "1": [
         "230320252",
