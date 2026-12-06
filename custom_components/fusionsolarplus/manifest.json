@@ -1,7 +1,7 @@
 {
   "domain": "fusionsolarplus",
   "name": "FusionSolarPlus",
-  "version": "3.0.0-dev",
+  "version": "3.0.0-dev2",
   "documentation": "https://github.com/jortvanschijndel/fusionsolarplus",
   "codeowners": ["@JortvanSchijndel"],
   "iot_class": "cloud_polling",
