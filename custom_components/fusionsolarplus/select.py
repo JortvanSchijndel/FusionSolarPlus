@@ -1,4 +1,4 @@
-"""Select platform for FusionSolar Plus V2.
+"""Select platform for FusionSolar Plus V3.
 
 Exposes installer-only enum selection entities for EMMA devices (grid
 power-control mode, peak shaving mode, working mode, PV power priority).

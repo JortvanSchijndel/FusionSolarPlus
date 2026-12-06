@@ -1,1 +1,1 @@
-"""Tests for FusionSolar Plus V2."""
+"""Tests for FusionSolar Plus V3."""

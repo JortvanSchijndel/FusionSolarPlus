@@ -1,7 +1,7 @@
-"""Repairs platform for FusionSolar Plus V2.
+"""Repairs platform for FusionSolar Plus V3.
 
 Provides interactive repair flows for:
-- ``migrate_v1_to_v2``: consolidates per-device v1 entries into plant-level v2 entries.
+- ``migrate_v2_to_v3``: consolidates per-device v2 entries into plant-level v3 entries.
 - ``new_device_*``: lets the user add or ignore newly discovered plant hardware.
 - ``kiosk_error_*``: lets the user update an expired or broken Kiosk URL.
 """
@@ -40,9 +40,9 @@ from .const import (
     SUBDOMAINS,
 )
 from .migration import (
-    get_v1_entries,
-    get_v1_entry_credentials,
-    group_v1_entries_by_account,
+    get_v2_entries,
+    get_v2_entry_credentials,
+    group_v2_entries_by_account,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -172,7 +172,7 @@ _ENTITY_MODE_OPTIONS = {
 
 
 class MigrationRepairFlow(RepairsFlow):
-    """Guided repair flow for migrating FusionSolarPlus v1 entries to v2."""
+    """Guided repair flow for migrating FusionSolarPlus v2 entries to v3."""
 
     def __init__(self, issue_id: str, data: dict[str, Any] | None) -> None:
         """Initialize the migration repair flow."""
@@ -192,8 +192,8 @@ class MigrationRepairFlow(RepairsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> data_entry_flow.FlowResult:
         """Show migration overview and entity/mode preferences."""
-        v1_entries = get_v1_entries(self.hass)
-        if not v1_entries:
+        v2_entries = get_v2_entries(self.hass)
+        if not v2_entries:
             ir.async_delete_issue(self.hass, DOMAIN, self._issue_id)
             return self.async_create_entry(title="", data={})
 
@@ -202,7 +202,7 @@ class MigrationRepairFlow(RepairsFlow):
                 user_input.get("keep_legacy_entity_ids", True)
             )
             self._entity_mode = user_input.get(CONF_ENTITY_MODE, ENTITY_MODE_COMPLEX)
-            error = await self._async_try_migrate_all(v1_entries)
+            error = await self._async_try_migrate_all(v2_entries)
             if error is None:
                 ir.async_delete_issue(self.hass, DOMAIN, self._issue_id)
                 return self.async_create_entry(title="", data={})
@@ -211,13 +211,13 @@ class MigrationRepairFlow(RepairsFlow):
         ent_reg = er.async_get(self.hass)
         entity_count = sum(
             len(er.async_entries_for_config_entry(ent_reg, e.entry_id))
-            for e in v1_entries
+            for e in v2_entries
         )
         devices_summary = ", ".join(
             f"{e.data.get('device_name', e.title)} ({e.data.get('device_type', 'Device')})"
-            for e in v1_entries
+            for e in v2_entries
         )
-        grouped = group_v1_entries_by_account(v1_entries)
+        grouped = group_v2_entries_by_account(v2_entries)
         account_summary = ", ".join(f"{u} ({s})" for u, s in grouped)
 
         return self.async_show_form(
@@ -231,7 +231,7 @@ class MigrationRepairFlow(RepairsFlow):
                 }
             ),
             description_placeholders={
-                "entry_count": str(len(v1_entries)),
+                "entry_count": str(len(v2_entries)),
                 "entity_count": str(entity_count),
                 "devices_summary": devices_summary,
                 "account_summary": account_summary,
@@ -249,18 +249,18 @@ class MigrationRepairFlow(RepairsFlow):
         if initial_error:
             errors["base"] = initial_error
 
-        v1_entries = get_v1_entries(self.hass)
-        if not v1_entries:
+        v2_entries = get_v2_entries(self.hass)
+        if not v2_entries:
             ir.async_delete_issue(self.hass, DOMAIN, self._issue_id)
             return self.async_create_entry(title="", data={})
 
         default_user, default_pass, default_sub, default_inst = (
-            get_v1_entry_credentials(v1_entries[0])
+            get_v2_entry_credentials(v2_entries[0])
         )
 
         if user_input is not None:
             error = await self._async_try_migrate_all(
-                v1_entries,
+                v2_entries,
                 override_credentials=(
                     user_input["username"],
                     user_input["password"],
@@ -288,21 +288,21 @@ class MigrationRepairFlow(RepairsFlow):
 
     async def _async_try_migrate_all(
         self,
-        v1_entries: list[config_entries.ConfigEntry],
+        v2_entries: list[config_entries.ConfigEntry],
         override_credentials: tuple[str, str, str, bool] | None = None,
     ) -> str | None:
-        """Authenticate, fetch plants, and create v2 entries for v1 accounts."""
+        """Authenticate, fetch plants, and create v3 entries for v2 accounts."""
         if override_credentials:
             account_groups = {
                 (override_credentials[0], override_credentials[2]): (
                     override_credentials,
-                    v1_entries,
+                    v2_entries,
                 )
             }
         else:
             account_groups = {
-                acct: (get_v1_entry_credentials(entries[0]), entries)
-                for acct, entries in group_v1_entries_by_account(v1_entries).items()
+                acct: (get_v2_entry_credentials(entries[0]), entries)
+                for acct, entries in group_v2_entries_by_account(v2_entries).items()
             }
 
         for creds, entries in account_groups.values():
@@ -319,7 +319,7 @@ class MigrationRepairFlow(RepairsFlow):
                 _LOGGER.error("FusionSolar migration connection error: %s", ex)
                 return "cannot_connect"
             except Exception:
-                _LOGGER.exception("Unexpected error during v1 -> v2 migration")
+                _LOGGER.exception("Unexpected error during v2 -> v3 migration")
                 return "unknown"
             finally:
                 await client.close()
@@ -327,7 +327,7 @@ class MigrationRepairFlow(RepairsFlow):
             if not plants:
                 return "no_plants"
 
-            v1_entry_ids = [e.entry_id for e in entries]
+            v2_entry_ids = [e.entry_id for e in entries]
             for plant in plants:
                 plant_dn = plant["dn"]
                 plant_name = plant.get("name", plant_dn)
@@ -345,7 +345,7 @@ class MigrationRepairFlow(RepairsFlow):
                         CONF_ENTITY_MODE: self._entity_mode,
                         CONF_INSTALLER: installer,
                         "keep_legacy_entity_ids": self._keep_legacy_entity_ids,
-                        "_v1_migrate_entry_ids": v1_entry_ids,
+                        "_v2_migrate_entry_ids": v2_entry_ids,
                     },
                 )
 
@@ -358,7 +358,7 @@ async def async_create_fix_flow(
     data: dict[str, Any] | None,
 ) -> RepairsFlow:
     """Create a fix flow for FusionSolar issues."""
-    if issue_id == "migrate_v1_to_v2":
+    if issue_id == "migrate_v2_to_v3":
         return MigrationRepairFlow(issue_id, data)
     if issue_id.startswith("new_device_"):
         return NewDeviceRepairFlow(issue_id, data)

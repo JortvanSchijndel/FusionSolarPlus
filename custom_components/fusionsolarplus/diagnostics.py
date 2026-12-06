@@ -1,4 +1,4 @@
-"""Diagnostics support for FusionSolar Plus V2.
+"""Diagnostics support for FusionSolar Plus V3.
 
 Produces redacted config-entry and per-device diagnostic snapshots including
 coordinator state, entity registry entries, current Home Assistant states,

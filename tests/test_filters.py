@@ -1,4 +1,4 @@
-"""Tests for data filters in FusionSolar Plus V2."""
+"""Tests for data filters in FusionSolar Plus V3."""
 
 from datetime import date
 

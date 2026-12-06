@@ -1,4 +1,4 @@
-"""Config flow and options flow for FusionSolar Plus V2.
+"""Config flow and options flow for FusionSolar Plus V3.
 
 Supports two setup paths:
 - Credential login: authenticates against Huawei UniSSO, lists plants,
@@ -52,7 +52,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class FusionSolarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for FusionSolar Plus V2."""
+    """Handle a config flow for FusionSolar Plus V3."""
 
     VERSION = 1
 
@@ -66,7 +66,7 @@ class FusionSolarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self.entity_mode = ENTITY_MODE_SIMPLE
 
     async def async_step_import(self, import_data: dict[str, Any]) -> FlowResult:
-        """Create a config entry programmatically (used by v1 -> v2 migration)."""
+        """Create a config entry programmatically (used by v2 -> v3 migration)."""
         plant_id = import_data["plant_id"]
         await self.async_set_unique_id(plant_id)
         self._abort_if_unique_id_configured()
@@ -386,7 +386,7 @@ class FusionSolarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class FusionSolarOptionsFlow(config_entries.OptionsFlow):
-    """Handle options flow for FusionSolar Plus V2."""
+    """Handle options flow for FusionSolar Plus V3."""
 
     def _cleanup_excluded_entities(self, entity_mode: str) -> None:
         """Remove entities that are excluded in the newly selected entity mode."""

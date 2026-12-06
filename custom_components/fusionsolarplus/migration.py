@@ -1,9 +1,9 @@
-"""Migration helpers for upgrading from FusionSolarPlus v1 to v2.
+"""Migration helpers for upgrading from FusionSolarPlus v2 to v3.
 
-FusionSolarPlus v1 created one ``ConfigEntry`` per device, whereas v2 creates
-one entry per plant. This module groups v1 entries by account, maps v1 entity
+FusionSolarPlus v2 created one ``ConfigEntry`` per device, whereas v3 creates
+one entry per plant. This module groups v2 entries by account, maps v2 entity
 ``unique_id`` values (including legacy LUNA 1000x IDs, PV 11001..11060 IDs,
-battery module signals, optimizer metrics, and car-charger signals) to their v2
+battery module signals, optimizer metrics, and car-charger signals) to their v3
 equivalents, and updates entity registry entries in place so history and
 custom entity IDs are preserved.
 """
@@ -38,7 +38,7 @@ _INVERTER_EXTRA_SIGNAL_MAP: dict[int, str] = {
     10023: "internal_temperature",
 }
 
-# Legacy LUNA/LG battery 1000x signal IDs -> v2 370xx keys
+# Legacy LUNA/LG battery 1000x signal IDs -> v3 370xx keys
 _BATTERY_LEGACY_SIGNAL_MAP: dict[str, str] = {
     "10001": "37015",  # Daily Charge Energy
     "10002": "37016",  # Daily Discharge Energy
@@ -48,8 +48,8 @@ _BATTERY_LEGACY_SIGNAL_MAP: dict[str, str] = {
     "10006": "37004",  # SOC
 }
 
-# Battery module signal IDs -> v2 semantic suffix (formatted with module/bp index)
-# Derived from v1 BATTERY_MODULE_SIGNALS_1..4 (each module has its own signal IDs).
+# Battery module signal IDs -> v3 semantic suffix (formatted with module/bp index)
+# Derived from v2 BATTERY_MODULE_SIGNALS_1..4 (each module has its own signal IDs).
 _BATTERY_MODULE_SIGNAL_MAP: dict[str, str] = {
     # Module 1
     "230320459": "module_1_working_status",
@@ -150,22 +150,22 @@ _SIGNAL_MAP_BY_DEVICE_TYPE: dict[str, dict[int, str]] = {
 }
 
 
-def is_v1_entry(entry: ConfigEntry) -> bool:
-    """Return True if a ConfigEntry was created by FusionSolarPlus v1 (per-device)."""
+def is_v2_entry(entry: ConfigEntry) -> bool:
+    """Return True if a ConfigEntry was created by FusionSolarPlus v2 (per-device)."""
     return "device_id" in entry.data and "login_type" not in entry.data
 
 
-def get_v1_entries(hass: HomeAssistant) -> list[ConfigEntry]:
-    """Return all FusionSolarPlus v1 config entries."""
+def get_v2_entries(hass: HomeAssistant) -> list[ConfigEntry]:
+    """Return all FusionSolarPlus v2 config entries."""
     return [
         entry
         for entry in hass.config_entries.async_entries(DOMAIN)
-        if is_v1_entry(entry)
+        if is_v2_entry(entry)
     ]
 
 
-def get_v1_entry_credentials(entry: ConfigEntry) -> tuple[str, str, str, bool]:
-    """Extract (username, password, subdomain, installer) from a v1 entry."""
+def get_v2_entry_credentials(entry: ConfigEntry) -> tuple[str, str, str, bool]:
+    """Extract (username, password, subdomain, installer) from a v2 entry."""
     username = entry.options.get("username", entry.data.get("username", ""))
     password = entry.options.get("password", entry.data.get("password", ""))
     subdomain = entry.options.get("subdomain", entry.data.get("subdomain", "uni001eu5"))
@@ -173,19 +173,19 @@ def get_v1_entry_credentials(entry: ConfigEntry) -> tuple[str, str, str, bool]:
     return username, password, subdomain, installer
 
 
-def group_v1_entries_by_account(
+def group_v2_entries_by_account(
     entries: list[ConfigEntry],
 ) -> dict[tuple[str, str], list[ConfigEntry]]:
-    """Group v1 config entries by (username, subdomain)."""
+    """Group v2 config entries by (username, subdomain)."""
     grouped: dict[tuple[str, str], list[ConfigEntry]] = {}
     for entry in entries:
-        username, _, subdomain, _ = get_v1_entry_credentials(entry)
+        username, _, subdomain, _ = get_v2_entry_credentials(entry)
         grouped.setdefault((username, subdomain), []).append(entry)
     return grouped
 
 
 def _map_pv_signal_id(sig_id_str: str) -> str | None:
-    """Map v1 PV signal ID (11001..11060) to v2 key (pv{n}_{voltage|current|power})."""
+    """Map v2 PV signal ID (11001..11060) to v3 key (pv{n}_{voltage|current|power})."""
     if not sig_id_str.isdigit():
         return None
     sig_id = int(sig_id_str)
@@ -198,7 +198,7 @@ def _map_pv_signal_id(sig_id_str: str) -> str | None:
 
 
 def _map_charger_signal(sig_id_str: str, original_name: str | None) -> str | None:
-    """Map v1 car charger signal ID to v2 key, using original_name to disambiguate."""
+    """Map v2 car charger signal ID to v3 key, using original_name to disambiguate."""
     if not sig_id_str.isdigit():
         return None
     sig_id = int(sig_id_str)
@@ -212,13 +212,13 @@ def _map_charger_signal(sig_id_str: str, original_name: str | None) -> str | Non
     return pile_key or dev_key
 
 
-def map_v1_unique_id_to_v2(
+def map_v2_unique_id_to_v3(
     device_type: str,
     device_id: str,
     old_unique_id: str,
     original_name: str | None = None,
 ) -> tuple[str, str] | None:
-    """Map a v1 entity unique_id to (v2_platform, v2_unique_id), or None if unmapped."""
+    """Map a v2 entity unique_id to (v3_platform, v3_unique_id), or None if unmapped."""
     prefix = f"{device_id}_"
     if not old_unique_id.startswith(prefix):
         return None
@@ -257,7 +257,7 @@ def map_v1_unique_id_to_v2(
         return None
 
     if device_type == "Charger":
-        # v1 format: {signal_type_id}_{signal_id}
+        # v2 format: {signal_type_id}_{signal_id}
         if "_" in suffix:
             _, sig_id_str = suffix.rsplit("_", 1)
             key = _map_charger_signal(sig_id_str, original_name)
@@ -279,7 +279,7 @@ def migrate_entity_registry_for_entries(
     device_id_to_reg_id: dict[str, str],
     keep_legacy_entity_ids: bool,
 ) -> dict[str, int]:
-    """Migrate entity registry entries from v1 ConfigEntries to the new v2 ConfigEntry.
+    """Migrate entity registry entries from v2 ConfigEntries to the new v3 ConfigEntry.
 
     When keep_legacy_entity_ids is True, existing RegistryEntry objects are updated
     in place (new_unique_id, config_entry_id, device_id) while preserving the user's
@@ -307,7 +307,7 @@ def migrate_entity_registry_for_entries(
 
         reg_entries = er.async_entries_for_config_entry(ent_reg, old_entry.entry_id)
         for old_ent in reg_entries:
-            mapped = map_v1_unique_id_to_v2(
+            mapped = map_v2_unique_id_to_v3(
                 device_type,
                 device_id,
                 old_ent.unique_id,

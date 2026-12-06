@@ -1,4 +1,4 @@
-"""Number platform for FusionSolar Plus V2.
+"""Number platform for FusionSolar Plus V3.
 
 Exposes installer-only numeric configuration entities for inverters (max active
 power, comm-loss shutdown duration), EMMA devices (max grid/mains power), and

@@ -1,4 +1,4 @@
-"""DataUpdateCoordinator classes for FusionSolar Plus V2.
+"""DataUpdateCoordinator classes for FusionSolar Plus V3.
 
 ``FusionSolarCoordinator`` polls authenticated accounts every 60 seconds,
 managing session keep-alive/re-login, initial & periodic device discovery

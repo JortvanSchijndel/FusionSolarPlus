@@ -76,7 +76,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Configure FusionSolar Plus V2",
+        "title": "Configure FusionSolarPlus",
         "description": "Choose between **Simple** (essential entities only) and **Complex** (all entities including optimizers, phase metrics, and advanced settings). For Kiosk entries, you can also update the Kiosk URL.\n\nFor credential entries, enabling installer access unlocks device control entities (high voltage/fire risk — read the disclaimer [here]({disclaimer_url})).",
         "data": {
           "kiosk_url": "Kiosk URL",
@@ -132,13 +132,13 @@
         }
       }
     },
-    "migrate_v1_to_v2": {
-      "title": "Upgrade FusionSolarPlus to v2 ({entry_count} entries to migrate)",
+    "migrate_v2_to_v3": {
+      "title": "Upgrade FusionSolarPlus to v3 ({entry_count} entries to migrate)",
       "fix_flow": {
         "step": {
           "confirm": {
-            "title": "Migrate FusionSolarPlus v1 to v2",
-            "description": "FusionSolarPlus v2 uses **one entry per plant** instead of one entry per device, and introduces new entity names and Simple/Complex modes.\n\n**Detected on your instance:**\n- Old entries ({entry_count}): {devices_summary}\n- Existing entities: {entity_count}\n- Account(s): {account_summary}\n\nIf you choose to keep your existing Entity IDs, your current `entity_id`s (including any custom renames), friendly names, dashboards, automations, and Energy Dashboard history will be preserved. Brand-new entities will use the new v2 names.\n\nNeed help or found a bug? Report issues at {issues_url}",
+            "title": "Migrate FusionSolarPlus v2 to v3",
+            "description": "FusionSolarPlus v3 uses **one entry per plant** instead of one entry per device, and introduces new entity names and Simple/Complex modes.\n\n**Detected on your instance:**\n- Old entries ({entry_count}): {devices_summary}\n- Existing entities: {entity_count}\n- Account(s): {account_summary}\n\nIf you choose to keep your existing Entity IDs, your current `entity_id`s (including any custom renames), friendly names, dashboards, automations, and Energy Dashboard history will be preserved. Brand-new entities will use the new v3 names.\n\nNeed help or found a bug? Report issues at {issues_url}",
             "data": {
               "keep_legacy_entity_ids": "Keep my existing Entity IDs (Recommended)",
               "entity_mode": "Entity mode for new entities"

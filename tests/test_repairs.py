@@ -1,4 +1,4 @@
-"""Tests for FusionSolarPlus v1 -> v2 migration and repairs."""
+"""Tests for FusionSolarPlus v2 -> v3 migration and repairs."""
 
 from unittest.mock import AsyncMock, patch
 
@@ -14,9 +14,9 @@ from custom_components.fusionsolarplus.api.fusionsolar_web.exceptions import (
 )
 from custom_components.fusionsolarplus.const import DOMAIN
 from custom_components.fusionsolarplus.migration import (
-    group_v1_entries_by_account,
-    is_v1_entry,
-    map_v1_unique_id_to_v2,
+    group_v2_entries_by_account,
+    is_v2_entry,
+    map_v2_unique_id_to_v3,
     migrate_entity_registry_for_entries,
 )
 from custom_components.fusionsolarplus.repairs import (
@@ -25,7 +25,7 @@ from custom_components.fusionsolarplus.repairs import (
 )
 
 
-def _make_v1_entry(
+def _make_v2_entry(
     entry_id: str,
     device_type: str,
     device_id: str,
@@ -49,26 +49,26 @@ def _make_v1_entry(
     )
 
 
-def test_is_v1_entry_detection():
-    """v1 entries have device_id without login_type; v2 entries have login_type."""
-    v1 = _make_v1_entry("v1_inv", "Inverter", "NE=123", "My Inverter")
-    v2 = MockConfigEntry(
+def test_is_v2_entry_detection():
+    """v2 entries have device_id without login_type; v3 entries have login_type."""
+    v2 = _make_v2_entry("v2_inv", "Inverter", "NE=123", "My Inverter")
+    v3 = MockConfigEntry(
         domain=DOMAIN,
-        entry_id="v2_plant",
+        entry_id="v3_plant",
         data={"login_type": "credentials", "plant_id": "NE=999"},
     )
-    assert is_v1_entry(v1) is True
-    assert is_v1_entry(v2) is False
+    assert is_v2_entry(v2) is True
+    assert is_v2_entry(v3) is False
 
 
-def test_group_v1_entries_by_account():
+def test_group_v2_entries_by_account():
     """Entries with the same (username, subdomain) are grouped together."""
-    e1 = _make_v1_entry("e1", "Plant", "NE=1", "Plant")
-    e2 = _make_v1_entry("e2", "Inverter", "NE=2", "Inv")
-    e3 = _make_v1_entry(
+    e1 = _make_v2_entry("e1", "Plant", "NE=1", "Plant")
+    e2 = _make_v2_entry("e2", "Inverter", "NE=2", "Inv")
+    e3 = _make_v2_entry(
         "e3", "Plant", "NE=3", "Other", username="other@test.com", subdomain="uni001eu5"
     )
-    grouped = group_v1_entries_by_account([e1, e2, e3])
+    grouped = group_v2_entries_by_account([e1, e2, e3])
     assert len(grouped) == 2
     assert len(grouped[("user@test.com", "region01eu5")]) == 2
     assert len(grouped[("other@test.com", "uni001eu5")]) == 1
@@ -151,10 +151,10 @@ def test_group_v1_entries_by_account():
         ),
     ],
 )
-def test_map_v1_unique_id_to_v2(device_type, device_id, old_uid, orig_name, expected):
-    """All 7 v1 device types map accurately to their v2 platform and unique_id."""
+def test_map_v2_unique_id_to_v3(device_type, device_id, old_uid, orig_name, expected):
+    """All 7 v2 device types map accurately to their v3 platform and unique_id."""
     assert (
-        map_v1_unique_id_to_v2(device_type, device_id, old_uid, original_name=orig_name)
+        map_v2_unique_id_to_v3(device_type, device_id, old_uid, original_name=orig_name)
         == expected
     )
 
@@ -162,7 +162,7 @@ def test_map_v1_unique_id_to_v2(device_type, device_id, old_uid, orig_name, expe
 @pytest.mark.asyncio
 async def test_migrate_entity_registry_preserves_custom_entity_id(hass: HomeAssistant):
     """Custom user entity_id and friendly name are preserved when migrating in place."""
-    old_entry = _make_v1_entry("old_inv", "Inverter", "NE=2", "Inverter")
+    old_entry = _make_v2_entry("old_inv", "Inverter", "NE=2", "Inverter")
     new_entry = MockConfigEntry(
         domain=DOMAIN,
         entry_id="new_plant",
@@ -199,8 +199,8 @@ async def test_migrate_entity_registry_preserves_custom_entity_id(hass: HomeAssi
 
 @pytest.mark.asyncio
 async def test_migrate_entity_registry_unchanged_unique_id(hass: HomeAssistant):
-    """Entities whose v2 unique_id matches v1 (e.g. Plant) migrate without conflict."""
-    old_entry = _make_v1_entry("old_plant", "Plant", "NE=136600037", "FusionSolar")
+    """Entities whose v3 unique_id matches v2 (e.g. Plant) migrate without conflict."""
+    old_entry = _make_v2_entry("old_plant", "Plant", "NE=136600037", "FusionSolar")
     new_entry = MockConfigEntry(
         domain=DOMAIN,
         entry_id="new_plant",
@@ -235,32 +235,32 @@ async def test_migrate_entity_registry_unchanged_unique_id(hass: HomeAssistant):
 
 
 @pytest.mark.asyncio
-async def test_setup_v1_entry_creates_repair_and_skips_load(hass: HomeAssistant):
-    """Loading a v1 entry returns False and raises a consolidated repair issue."""
-    v1_entry = _make_v1_entry("old_1", "Inverter", "NE=2", "Inverter")
-    v1_entry.add_to_hass(hass)
+async def test_setup_v2_entry_creates_repair_and_skips_load(hass: HomeAssistant):
+    """Loading a v2 entry returns False and raises a consolidated repair issue."""
+    v2_entry = _make_v2_entry("old_1", "Inverter", "NE=2", "Inverter")
+    v2_entry.add_to_hass(hass)
 
-    result = await async_setup_entry(hass, v1_entry)
+    result = await async_setup_entry(hass, v2_entry)
     assert result is False
 
     issue_reg = ir.async_get(hass)
-    issue = issue_reg.async_get_issue(DOMAIN, "migrate_v1_to_v2")
+    issue = issue_reg.async_get_issue(DOMAIN, "migrate_v2_to_v3")
     assert issue is not None
     assert issue.is_fixable is True
 
 
 @pytest.mark.asyncio
 async def test_migration_repair_flow_auto_login_and_fallback(hass: HomeAssistant):
-    """MigrationRepairFlow creates v2 import flow on success and prompts on auth failure."""
-    v1_entry = _make_v1_entry("old_1", "Plant", "NE=1", "My Plant")
-    v1_entry.add_to_hass(hass)
+    """MigrationRepairFlow creates v3 import flow on success and prompts on auth failure."""
+    v2_entry = _make_v2_entry("old_1", "Plant", "NE=1", "My Plant")
+    v2_entry.add_to_hass(hass)
 
-    flow = await async_create_fix_flow(hass, "migrate_v1_to_v2", None)
+    flow = await async_create_fix_flow(hass, "migrate_v2_to_v3", None)
     assert isinstance(flow, MigrationRepairFlow)
     flow.hass = hass
 
     # Initial step receives issue metadata dict from RepairsFlowManager and must show form
-    res = await flow.async_step_init({"issue_id": "migrate_v1_to_v2"})
+    res = await flow.async_step_init({"issue_id": "migrate_v2_to_v3"})
     assert res["type"] == "form"
     assert res["step_id"] == "confirm"
 
@@ -308,4 +308,4 @@ async def test_migration_repair_flow_auto_login_and_fallback(hass: HomeAssistant
         call_data = mock_init.call_args.kwargs["data"]
         assert call_data["plant_id"] == "NE=1"
         assert call_data["keep_legacy_entity_ids"] is True
-        assert call_data["_v1_migrate_entry_ids"] == ["old_1"]
+        assert call_data["_v2_migrate_entry_ids"] == ["old_1"]

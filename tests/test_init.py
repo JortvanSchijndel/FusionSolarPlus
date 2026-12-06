@@ -1,4 +1,4 @@
-"""Tests for FusionSolar Plus V2 component setup and unload."""
+"""Tests for FusionSolar Plus V3 component setup and unload."""
 
 from unittest.mock import AsyncMock, MagicMock, patch
 

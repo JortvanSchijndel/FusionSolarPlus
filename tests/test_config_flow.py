@@ -1,4 +1,4 @@
-"""Tests for FusionSolar Plus V2 config flow."""
+"""Tests for FusionSolar Plus V3 config flow."""
 
 from unittest.mock import AsyncMock, patch
 

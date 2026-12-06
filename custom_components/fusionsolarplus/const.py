@@ -1,4 +1,4 @@
-"""Constants for the FusionSolar Plus V2 integration.
+"""Constants for the FusionSolar Plus V3 integration.
 
 Defines the integration domain, config/option keys, supported regional
 subdomains, entity mode flags, and Huawei's numeric currency ID mapping.

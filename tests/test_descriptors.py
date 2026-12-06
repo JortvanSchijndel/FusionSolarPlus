@@ -1,4 +1,4 @@
-"""Tests for entity descriptors in FusionSolar Plus V2."""
+"""Tests for entity descriptors in FusionSolar Plus V3."""
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 

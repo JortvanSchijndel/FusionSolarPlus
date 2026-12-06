@@ -1,4 +1,4 @@
-"""Switch platform for FusionSolar Plus V2.
+"""Switch platform for FusionSolar Plus V3.
 
 Exposes installer-only control switches for inverters (power on/off via
 ``randomVal`` password verification, plus grid/comm-loss/schedule settings)

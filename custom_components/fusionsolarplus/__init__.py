@@ -1,7 +1,7 @@
-"""The FusionSolar Plus V2 integration.
+"""The FusionSolar Plus V3 integration.
 
 Handles config entry setup/unload for both credential-based and Kiosk accounts,
-triggers v1-to-v2 entity registry migration when upgrading, and registers
+triggers v2-to-v3 entity registry migration when upgrading, and registers
 plant/battery services such as ``fusionsolarplus.forced_charge_discharge``.
 """
 
@@ -22,8 +22,8 @@ from .api.fusionsolar_web.http_client import FusionSolarHttpClient
 from .const import DOMAIN
 from .coordinator import FusionSolarCoordinator, FusionSolarKioskCoordinator
 from .migration import (
-    get_v1_entries,
-    is_v1_entry,
+    get_v2_entries,
+    is_v2_entry,
     migrate_entity_registry_for_entries,
 )
 
@@ -159,11 +159,11 @@ def _register_services(hass: HomeAssistant) -> None:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up FusionSolar Plus V2 from a config entry."""
-    if is_v1_entry(entry):
-        v1_entries = get_v1_entries(hass)
+    """Set up FusionSolar Plus V3 from a config entry."""
+    if is_v2_entry(entry):
+        v2_entries = get_v2_entries(hass)
         _LOGGER.warning(
-            "FusionSolarPlus v1 config entry '%s' (%s) cannot be loaded directly. "
+            "FusionSolarPlus v2 config entry '%s' (%s) cannot be loaded directly. "
             "Please complete the migration repair issue.",
             entry.title,
             entry.entry_id,
@@ -171,12 +171,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ir.async_create_issue(
             hass,
             DOMAIN,
-            "migrate_v1_to_v2",
+            "migrate_v2_to_v3",
             is_fixable=True,
             is_persistent=True,
             severity=ir.IssueSeverity.WARNING,
-            translation_key="migrate_v1_to_v2",
-            translation_placeholders={"entry_count": str(len(v1_entries))},
+            translation_key="migrate_v2_to_v3",
+            translation_placeholders={"entry_count": str(len(v2_entries))},
         )
         return False
 
@@ -197,37 +197,37 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Initial data fetch
     await coord.async_config_entry_first_refresh()
 
-    # If this entry was created by the v1 -> v2 migration flow, migrate entity
+    # If this entry was created by the v2 -> v3 migration flow, migrate entity
     # registry entries before platforms set up their entities so existing
     # entity_ids and user customizations are preserved in place.
-    v1_entry_ids: list[str] = list(entry.data.get("_v1_migrate_entry_ids") or [])
-    if v1_entry_ids:
+    v2_entry_ids: list[str] = list(entry.data.get("_v2_migrate_entry_ids") or [])
+    if v2_entry_ids:
         coord_device_ids = set((coord.data or {}).keys())
-        v1_entries_to_migrate = [
+        v2_entries_to_migrate = [
             e
-            for eid in v1_entry_ids
+            for eid in v2_entry_ids
             if (e := hass.config_entries.async_get_entry(eid)) is not None
-            and is_v1_entry(e)
+            and is_v2_entry(e)
             and (
                 not coord_device_ids
                 or str(e.data.get("device_id", "")) in coord_device_ids
             )
         ]
-        if v1_entries_to_migrate:
+        if v2_entries_to_migrate:
             keep_legacy = bool(entry.data.get("keep_legacy_entity_ids", True))
             stats = migrate_entity_registry_for_entries(
                 hass,
-                v1_entries_to_migrate,
+                v2_entries_to_migrate,
                 entry,
                 {},
                 keep_legacy_entity_ids=keep_legacy,
             )
-            _LOGGER.info("v1 -> v2 entity migration stats: %s", stats)
-            for old_entry in v1_entries_to_migrate:
+            _LOGGER.info("v2 -> v3 entity migration stats: %s", stats)
+            for old_entry in v2_entries_to_migrate:
                 await hass.config_entries.async_remove(old_entry.entry_id)
 
         cleaned_data = dict(entry.data)
-        cleaned_data.pop("_v1_migrate_entry_ids", None)
+        cleaned_data.pop("_v2_migrate_entry_ids", None)
         hass.config_entries.async_update_entry(entry, data=cleaned_data)
 
     entry.runtime_data = coord

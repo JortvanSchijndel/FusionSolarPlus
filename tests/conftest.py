@@ -1,4 +1,4 @@
-"""Shared fixtures for FusionSolar Plus V2 tests."""
+"""Shared fixtures for FusionSolar Plus V3 tests."""
 
 try:
     import httpx2

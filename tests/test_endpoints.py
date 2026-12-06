@@ -1,4 +1,4 @@
-"""Tests for API endpoints in FusionSolar Plus V2."""
+"""Tests for API endpoints in FusionSolar Plus V3."""
 
 import json
 from pathlib import Path

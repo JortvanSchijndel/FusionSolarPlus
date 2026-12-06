@@ -1,4 +1,4 @@
-"""Sensor platform for FusionSolar Plus V2.
+"""Sensor platform for FusionSolar Plus V3.
 
 Dynamically creates sensor entities as coordinator data arrives, filtering by
 the configured entity mode (Simple vs Complex), guarding ``TOTAL_INCREASING``

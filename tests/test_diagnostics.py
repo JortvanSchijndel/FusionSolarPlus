@@ -1,4 +1,4 @@
-"""Tests for FusionSolar Plus V2 diagnostics."""
+"""Tests for FusionSolar Plus V3 diagnostics."""
 
 import datetime
 from unittest.mock import AsyncMock, MagicMock
