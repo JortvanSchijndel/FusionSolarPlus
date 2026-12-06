@@ -29,6 +29,8 @@ SUBDOMAINS: tuple[str, ...] = (
     "la5",
     "sg5",
     "br1",
+    "uni01cn",
+    "uni02cn",
 )
 
 CONF_ENTITY_MODE = "entity_mode"
