@@ -333,8 +333,11 @@ def migrate_entity_registry_for_entries(
 
             update_kwargs: dict[str, Any] = {
                 "config_entry_id": new_entry.entry_id,
-                "new_unique_id": new_unique_id,
             }
+            # HA's async_update_entity raises ValueError if new_unique_id equals the
+            # entity's current unique_id ("Unique id ... is already in use by ...").
+            if new_unique_id != old_ent.unique_id:
+                update_kwargs["new_unique_id"] = new_unique_id
             new_dev_reg_id = device_id_to_reg_id.get(device_id)
             if new_dev_reg_id:
                 update_kwargs["device_id"] = new_dev_reg_id

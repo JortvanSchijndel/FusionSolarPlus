@@ -198,6 +198,43 @@ async def test_migrate_entity_registry_preserves_custom_entity_id(hass: HomeAssi
 
 
 @pytest.mark.asyncio
+async def test_migrate_entity_registry_unchanged_unique_id(hass: HomeAssistant):
+    """Entities whose v2 unique_id matches v1 (e.g. Plant) migrate without conflict."""
+    old_entry = _make_v1_entry("old_plant", "Plant", "NE=136600037", "FusionSolar")
+    new_entry = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id="new_plant",
+        data={"login_type": "credentials", "plant_id": "NE=136600037"},
+    )
+    old_entry.add_to_hass(hass)
+    new_entry.add_to_hass(hass)
+
+    ent_reg = er.async_get(hass)
+    reg_entry = ent_reg.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "NE=136600037_flow_solar_power",
+        config_entry=old_entry,
+        suggested_object_id="fsp_ne_136600037_flow_solar_power",
+    )
+
+    stats = migrate_entity_registry_for_entries(
+        hass,
+        [old_entry],
+        new_entry,
+        {},
+        keep_legacy_entity_ids=True,
+    )
+    assert stats["migrated"] == 1
+    assert stats["skipped_conflict"] == 0
+
+    updated = ent_reg.async_get(reg_entry.entity_id)
+    assert updated is not None
+    assert updated.unique_id == "NE=136600037_flow_solar_power"
+    assert updated.config_entry_id == new_entry.entry_id
+
+
+@pytest.mark.asyncio
 async def test_setup_v1_entry_creates_repair_and_skips_load(hass: HomeAssistant):
     """Loading a v1 entry returns False and raises a consolidated repair issue."""
     v1_entry = _make_v1_entry("old_1", "Inverter", "NE=2", "Inverter")
