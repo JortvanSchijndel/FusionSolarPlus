@@ -230,6 +230,29 @@ FIXED_DESCRIPTORS = (
         device_class=SensorDeviceClass.ENUM,
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    # Diagnostic Signals
+    PowerSensorEntityDescription(
+        key="rs485_2_port_mode",
+        name="RS485-2 Port Mode",
+        device_class=SensorDeviceClass.ENUM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    PowerSensorEntityDescription(
+        key="wifi_signal_strength",
+        name="WiFi Signal Strength",
+        native_unit_of_measurement="dBm",
+        device_class=SensorDeviceClass.SIGNAL_STRENGTH,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    PowerSensorEntityDescription(
+        key="signal_strength",
+        name="Signal Strength",
+        native_unit_of_measurement="dBm",
+        device_class=SensorDeviceClass.SIGNAL_STRENGTH,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
 )
 
 _FIXED_MAP = {desc.key: desc for desc in FIXED_DESCRIPTORS}

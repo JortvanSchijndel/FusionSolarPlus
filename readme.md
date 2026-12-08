@@ -99,7 +99,7 @@ During setup (and later by clicking **Configure** on the integration entry), you
 | Daily Business Generator Energy | Sensor | Complex | kWh |
 | Daily Generator Energy Ratio | Sensor | Complex | % |
 | Daily Business Generator Energy Ratio | Sensor | Complex | % |
-| Previous Month Production Energy | Sensor | Complex | kWh |
+| Previous Month Production Energy **! Previous Month Entities may not appear !**| Sensor | Complex | kWh |
 | Previous Month Self Used Energy | Sensor | Complex | kWh |
 | Previous Month Feed-In Energy | Sensor | Complex | kWh |
 | Previous Month Imported Grid Energy | Sensor | Complex | kWh |
@@ -237,7 +237,11 @@ During setup (and later by clicking **Configure** on the integration entry), you
 | Total Discharge Energy | Sensor | Simple | kWh |
 | Daily Charge Energy | Sensor | Simple | kWh |
 | Daily Discharge Energy | Sensor | Simple | kWh |
+| Charge/Discharge Mode | Sensor | Simple | — |
+| Backup Time | Sensor | Complex | min |
+| Battery Health Check | Diagnostic | Complex | — |
 | Battery Temperature | Sensor | Simple | °C |
+ | Rated Capacity|Sensor|Simple|kWh|
 | [Module {n} - BP {bp}] Voltage | Sensor | Complex | V |
 | [Module {n} - BP {bp}] SOC | Sensor | Complex | % |
 | [Module {n} - BP {bp}] Charge/Discharge Power | Sensor | Complex | kW |
@@ -246,7 +250,7 @@ During setup (and later by clicking **Configure** on the integration entry), you
 | [Module {n} - BP {bp}] Total Discharge Energy | Sensor | Complex | kWh |
 | [Module {n} - BP {bp}] Operating Status | Sensor | Complex | — |
 | [Module {n} - BP {bp}] Battery Health Check | Diagnostic | Complex | — |
-| [Module {n} - BP {bp}] Heating Status | Diagnostic | Complex | — |
+| [Module {n} - BP {bp}] Heating Status | Sensor | Complex | — |
 | [Module {n}] SOC | Sensor | Complex | % |
 | [Module {n}] Charge/Discharge Power | Sensor | Complex | kW |
 | [Module {n}] Internal Temperature | Sensor | Complex | °C |
@@ -308,6 +312,8 @@ During setup (and later by clicking **Configure** on the integration entry), you
 | Status | Sensor | Simple | — |
 | Relay Status | Diagnostic | Complex | — |
 | Connector Temperature | Sensor | Complex | °C |
+|Connector Number | Diagnostic | Complex | - |
+| Port Count | Diagnostic | Complex | - |
 | Phase A Current | Sensor | Complex | A |
 | Phase B Current | Sensor | Complex | A |
 | Phase C Current | Sensor | Complex | A |

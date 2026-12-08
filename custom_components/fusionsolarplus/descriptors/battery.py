@@ -101,6 +101,87 @@ FIXED_DESCRIPTORS = (
         state_class=SensorStateClass.MEASUREMENT,
         entity_mode=ENTITY_MODE_SIMPLE,
     ),
+    # Legacy / alternate battery status signal IDs (100xx / 230320678)
+    BatteryEntityDescription(
+        key="10001",
+        name="Daily Charge Energy",
+        native_unit_of_measurement="kWh",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        can_reset=True,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    BatteryEntityDescription(
+        key="10002",
+        name="Daily Discharge Energy",
+        native_unit_of_measurement="kWh",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        can_reset=True,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    BatteryEntityDescription(
+        key="10003",
+        name="Operating Status",
+        device_class=SensorDeviceClass.ENUM,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    BatteryEntityDescription(
+        key="10004",
+        name="Charge/Discharge Power",
+        native_unit_of_measurement="kW",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    BatteryEntityDescription(
+        key="10005",
+        name="Bus Voltage",
+        native_unit_of_measurement="V",
+        device_class=SensorDeviceClass.VOLTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    BatteryEntityDescription(
+        key="10006",
+        name="SOC",
+        native_unit_of_measurement="%",
+        device_class=SensorDeviceClass.BATTERY,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    BatteryEntityDescription(
+        key="10008",
+        name="Charge/Discharge Mode",
+        device_class=SensorDeviceClass.ENUM,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    BatteryEntityDescription(
+        key="10013",
+        name="Rated Capacity",
+        native_unit_of_measurement="kWh",
+        device_class=SensorDeviceClass.ENERGY,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    BatteryEntityDescription(
+        key="10015",
+        name="Backup Time",
+        native_unit_of_measurement="min",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    BatteryEntityDescription(
+        key="230320678",
+        name="Battery Health Check",
+        device_class=SensorDeviceClass.ENUM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    BatteryEntityDescription(
+        key="47086",
+        name="Rated Capacity",
+        native_unit_of_measurement="kWh",
+        device_class=SensorDeviceClass.ENERGY,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
 )
 
 PATTERN_DESCRIPTORS = (
@@ -160,7 +241,13 @@ PATTERN_DESCRIPTORS = (
     BatteryPatternDescription(
         pattern=r"^module_(\d+)_bp_(\d+)_heating_status$",
         name_template="[Module {n} - BP {bp}] Heating Status",
-        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    BatteryPatternDescription(
+        pattern=r"^module_(\d+)_bp_(\d+)_current$",
+        name_template="[Module {n} - BP {bp}] Current",
+        native_unit_of_measurement="A",
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
     ),
     BatteryPatternDescription(
         pattern=r"^module_(\d+)_bp_(\d+)_(.*)$",

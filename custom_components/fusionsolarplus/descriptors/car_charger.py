@@ -24,6 +24,14 @@ class CarChargerEntityDescription(SensorEntityDescription):
 FIXED_DESCRIPTORS = (
     # Connector (charging pile) signals
     CarChargerEntityDescription(
+        key="connector_number",
+        name="Connector Number",
+        native_unit_of_measurement=None,
+        device_class=None,
+        state_class=None,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    CarChargerEntityDescription(
         key="connector_type",
         name="Connector Type",
         native_unit_of_measurement=None,
@@ -204,6 +212,14 @@ FIXED_DESCRIPTORS = (
         native_unit_of_measurement="°C",
         device_class=SensorDeviceClass.TEMPERATURE,
         state_class=SensorStateClass.MEASUREMENT,
+    ),
+    CarChargerEntityDescription(
+        key="port_count",
+        name="Port Count",
+        native_unit_of_measurement=None,
+        device_class=None,
+        state_class=None,
+        entity_category=EntityCategory.DIAGNOSTIC,
     ),
     CarChargerEntityDescription(
         key="bluetooth_name",

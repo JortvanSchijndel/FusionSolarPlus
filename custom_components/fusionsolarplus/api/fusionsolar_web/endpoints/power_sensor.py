@@ -52,6 +52,10 @@ POWER_SENSOR_KEY_MAP = {
     2101602: "comm_status",
     2101605: "iacmeter_mode",
     2101606: "meter_data_source",
+    # Diagnostics
+    230700283: "rs485_2_port_mode",
+    15101: "wifi_signal_strength",
+    15102: "signal_strength",
 }
 
 
