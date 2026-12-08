@@ -31,7 +31,7 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="monthEnergy",
-        name="Monthly Energy",
+        name="Current Month Energy",
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -40,7 +40,7 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="cumulativeEnergy",
-        name="Total Energy",
+        name="Lifetime Energy",
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -65,7 +65,7 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="yearEnergy",
-        name="Yearly Energy",
+        name="Year Energy",
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -74,7 +74,7 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="totalSelfUseEnergy",
-        name="Self Used Energy Today",
+        name="Today Self Used Energy",
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -83,7 +83,7 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="dailyUseEnergy",
-        name="Consumption Today",
+        name="Today Consumption",
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -92,7 +92,7 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="pvSelfConsumptionEnergy",
-        name="PV Self Consumption",
+        name="Today PV Self Consumption",
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -101,7 +101,7 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="totalFeedInEnergy",
-        name="PV Feed-In Energy",
+        name="Today PV Feed-In Energy",
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -110,7 +110,7 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="totalGridImportEnergy",
-        name="Imported Grid Energy",
+        name="Today Imported Grid Energy",
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -119,7 +119,7 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="totalConsumptionEnergy",
-        name="Total Consumption",
+        name="Today Total Consumption",
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -128,28 +128,28 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="gridImportRatio",
-        name="Grid Import Ratio",
+        name="Today Grid Import Ratio",
         native_unit_of_measurement="%",
         device_class=SensorDeviceClass.POWER_FACTOR,
         state_class=SensorStateClass.MEASUREMENT,
     ),
     PlantEntityDescription(
         key="pvSelfConsumptionRatio",
-        name="Self Consumption Ratio",
+        name="Today Self Consumption Ratio",
         native_unit_of_measurement="%",
         device_class=SensorDeviceClass.POWER_FACTOR,
         state_class=SensorStateClass.MEASUREMENT,
     ),
     PlantEntityDescription(
         key="pvSelfConsumptionRatioByProduction",
-        name="Self Consumption Ratio (by PV production)",
+        name="Today Self Consumption Ratio (by PV production)",
         native_unit_of_measurement="%",
         device_class=SensorDeviceClass.POWER_FACTOR,
         state_class=SensorStateClass.MEASUREMENT,
     ),
     PlantEntityDescription(
         key="flow_solar_power",
-        name="Flow Solar Power",
+        name="Energy Flow Solar Power",
         native_unit_of_measurement="kW",
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
@@ -157,7 +157,7 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="flow_battery_power",
-        name="Flow Battery Power",
+        name="Energy Flow Battery Power",
         native_unit_of_measurement="kW",
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
@@ -165,7 +165,7 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="flow_load_power",
-        name="Flow Load Power",
+        name="Energy Flow Load Power",
         native_unit_of_measurement="kW",
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
@@ -173,7 +173,7 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="flow_grid_power",
-        name="Flow Grid Power",
+        name="Energy Flow Grid Power",
         native_unit_of_measurement="kW",
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
@@ -182,7 +182,7 @@ FIXED_DESCRIPTORS = (
     # Additional daily energy-balance metrics (timeDim=2)
     PlantEntityDescription(
         key="daily_production_energy",
-        name="Daily Production Energy",
+        name="Today Production Energy",
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -190,14 +190,14 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="daily_feed_in_ratio",
-        name="Daily Feed-In Ratio",
+        name="Today Feed-In Ratio",
         native_unit_of_measurement="%",
         device_class=SensorDeviceClass.POWER_FACTOR,
         state_class=SensorStateClass.MEASUREMENT,
     ),
     PlantEntityDescription(
         key="daily_generator_energy",
-        name="Daily Generator Energy",
+        name="Today Generator Energy",
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -205,7 +205,7 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="daily_business_generator_energy",
-        name="Daily Business Generator Energy",
+        name="Today Business Generator Energy",
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -213,14 +213,14 @@ FIXED_DESCRIPTORS = (
     ),
     PlantEntityDescription(
         key="daily_generator_ratio",
-        name="Daily Generator Energy Ratio",
+        name="Today Generator Energy Ratio",
         native_unit_of_measurement="%",
         device_class=SensorDeviceClass.POWER_FACTOR,
         state_class=SensorStateClass.MEASUREMENT,
     ),
     PlantEntityDescription(
         key="daily_business_generator_ratio",
-        name="Daily Business Generator Energy Ratio",
+        name="Today Business Generator Energy Ratio",
         native_unit_of_measurement="%",
         device_class=SensorDeviceClass.POWER_FACTOR,
         state_class=SensorStateClass.MEASUREMENT,
@@ -233,7 +233,7 @@ def _build_energy_balance_descriptors() -> tuple[PlantEntityDescription, ...]:
     periods = (
         ("prev_month", "Previous Month", SensorStateClass.TOTAL, False),
         ("month", "Current Month", SensorStateClass.TOTAL_INCREASING, True),
-        ("year", "Yearly", SensorStateClass.TOTAL_INCREASING, True),
+        ("year", "Year", SensorStateClass.TOTAL_INCREASING, True),
         ("lifetime", "Lifetime", SensorStateClass.TOTAL_INCREASING, False),
     )
     energy_metrics = (
