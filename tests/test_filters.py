@@ -97,7 +97,7 @@ class TestSmallDropsWithinTolerance:
     """Test small fluctuations within the 25% tolerance window."""
 
     def test_drop_under_25_percent_allowed(self):
-        """A drop of 20% (100 -> 80) is within the default 25% threshold and should be allowed."""
+        """A drop of 20% (100 -> 80) is allowed for cumulative sensors, blocked for resettable."""
         assert (
             check_increasing_value(
                 new_value=80.0, last_valid_value=100.0, can_reset=False
@@ -108,7 +108,7 @@ class TestSmallDropsWithinTolerance:
             check_increasing_value(
                 new_value=80.0, last_valid_value=100.0, can_reset=True
             )
-            == 80.0
+            is None
         )
 
     def test_drop_exactly_at_25_percent_boundary(self):
@@ -445,16 +445,46 @@ class TestPartialDropsAndRecovery:
 class TestIncreasingValueFilterStateful:
     """Test date-aware resets and repeated-value confirmation."""
 
-    def test_new_calendar_day_allows_reset_above_threshold(self):
-        """When the calendar day advances on a can_reset=True sensor, a lower value is accepted immediately."""
-        flt = IncreasingValueFilter(can_reset=True)
+    def test_new_calendar_day_allows_reset_above_threshold_after_confirmation(self):
+        """On a new calendar day, a non-zero baseline confirms after consecutive readings."""
+        flt = IncreasingValueFilter(can_reset=True, confirmation_count=3)
         day1 = date(2026, 11, 25)
         day2 = date(2026, 11, 26)
 
         assert flt.filter(12.8, current_date=day1) == 12.8
-        # Next day starts at 5.41 (e.g. missed early morning polls) -> allowed!
-        assert flt.filter(5.41, current_date=day2) == 5.41
-        assert flt.last_valid_value == 5.41
+        # Next day starts at 5.41 (e.g. missed early morning polls): held until confirmed
+        assert flt.filter(5.41, current_date=day2) is None
+        assert flt.filter(5.41, current_date=day2) is None
+        assert flt.filter(5.45, current_date=day2) == 5.45
+        assert flt.last_valid_value == 5.45
+
+    def test_two_step_midnight_reset_same_day_blocked(self):
+        """Issue #144: 5-25% intermediate drop before 0.0 reset must be blocked."""
+        flt = IncreasingValueFilter(can_reset=True)
+        day = date(2026, 12, 14)
+
+        assert flt.filter(24.07, current_date=day) == 24.07
+        # 11.8% intermediate drop right before midnight reset
+        assert flt.filter(21.24, current_date=day) is None
+        assert flt.last_valid_value == 24.07
+        # Real reset to 0.0
+        assert flt.filter(0.0, current_date=day) == 0.0
+        assert flt.last_valid_value == 0.0
+
+    def test_two_step_midnight_reset_across_date_rollover_blocked(self):
+        """Issue #144: stale intermediate drop at 00:01 on day2 must not reset baseline."""
+        flt = IncreasingValueFilter(can_reset=True)
+        day1 = date(2026, 12, 13)
+        day2 = date(2026, 12, 14)
+
+        assert flt.filter(24.07, current_date=day1) == 24.07
+        # 00:01 on day2: FusionSolar returns intermediate 21.24 before resetting to 0.0
+        assert flt.filter(21.24, current_date=day2) is None
+        assert flt.last_valid_value == 24.07
+        # 00:02 on day2: real midnight reset to 0.0 is accepted immediately
+        assert flt.filter(0.0, current_date=day2) == 0.0
+        assert flt.last_valid_value == 0.0
+        assert flt.last_valid_date == day2
 
     def test_consecutive_consistent_readings_confirm_new_baseline(self):
         """If a lower value is reported 3 consecutive times (or steadily increasing), confirm it."""

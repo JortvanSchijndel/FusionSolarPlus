@@ -18,10 +18,13 @@ def check_increasing_value(
 ) -> float | None:
     """Validate a single reading for a ``TOTAL_INCREASING`` sensor.
 
-    Returns ``new_value`` if it increases, stays flat, or represents a minor
-    measurement jitter (<= ``significant_drop_fraction``). Large drops are
-    rejected (returns ``None``) unless ``can_reset`` is True and the new value
-    is near zero, which indicates a genuine daily/monthly counter reset.
+    - For non-resettable sensors (``can_reset=False``), allows minor jitter
+      within ``significant_drop_fraction`` and blocks larger drops.
+    - For resettable sensors (``can_reset=True``, e.g. daily/monthly counters),
+      only accepts a decrease when ``new_value <= reset_near_zero_threshold``.
+      Any larger value below ``last_valid_value`` (such as FusionSolar's
+      two-step midnight reset where an intermediate 5–25% drop precedes ``0.0``)
+      is blocked so Home Assistant does not double-count a new cycle.
     """
     if last_valid_value is None or last_valid_value <= 0:
         return new_value
@@ -29,11 +32,11 @@ def check_increasing_value(
     if new_value >= last_valid_value:
         return new_value
 
-    drop_fraction = (last_valid_value - new_value) / last_valid_value
+    if can_reset:
+        return new_value if new_value <= reset_near_zero_threshold else None
 
-    if drop_fraction > significant_drop_fraction and (
-        not can_reset or new_value > reset_near_zero_threshold
-    ):
+    drop_fraction = (last_valid_value - new_value) / last_valid_value
+    if drop_fraction > significant_drop_fraction:
         return None
 
     return new_value
@@ -91,12 +94,21 @@ class IncreasingValueFilter:
         self, new_value: float, current_date: date | None = None
     ) -> float | None:
         """Evaluate a new reading, returning the accepted value or ``None`` if blocked."""
-        # A new calendar day on a resettable sensor always starts a fresh baseline.
+        # On a new calendar day for a resettable sensor, only reset immediately
+        # when the reading is near zero (or >= the previous value). Non-zero
+        # intermediate values (e.g. a stale pre-reset reading right after
+        # midnight) must pass candidate confirmation before replacing yesterday's
+        # total.
         if (
             self.can_reset
             and current_date is not None
             and self.last_valid_date is not None
             and current_date > self.last_valid_date
+            and (
+                self.last_valid_value is None
+                or new_value >= self.last_valid_value
+                or new_value <= self.reset_near_zero_threshold
+            )
         ):
             self.last_valid_value = new_value
             self.last_valid_date = current_date
