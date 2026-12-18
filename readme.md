@@ -305,8 +305,24 @@ During setup (and later by clicking **Configure** on the integration entry), you
 | Internal Ambient Temperature | Diagnostic | Simple | °C |
 
 ### Car Charger
+
+In Complex mode, single-connector Wallboxes can report read-only charging settings.
+The integration requests these settings at most every five minutes for an unchanged
+device pair. Availability depends on firmware and account permissions. Configured
+limits can differ from actual charging power. Automatic Phase Switching reports
+whether switching is enabled, not the number of phases in use.
+
 | Entity | Category | Mode | Unit |
 | :--- | :---: | :---: | :---: |
+| Dynamic Charging Power Limit | Diagnostic | Complex | kW |
+| Fixed Maximum Charging Power | Diagnostic | Complex | kW |
+| Configured Working Mode | Diagnostic | Complex | — |
+| Maximum Charge Current | Diagnostic | Complex | A |
+| Automatic Phase Switching | Diagnostic | Complex | — |
+| Connector Locking Mode | Diagnostic | Complex | — |
+| Maximum Grid Power in PV Mode | Diagnostic | Complex | kW |
+| PV Surplus Start Threshold | Diagnostic | Complex | kW |
+| Dynamic Charging Power Enabled | Diagnostic | Complex | — |
 | Connector Type | Diagnostic | Complex | — |
 | Rated Output Power | Diagnostic | Complex | kW |
 | Status | Sensor | Simple | — |

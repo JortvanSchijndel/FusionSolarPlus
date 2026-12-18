@@ -28,6 +28,7 @@ from .api.fusionsolar_web.auth import FusionSolarAuth
 from .api.fusionsolar_web.endpoints.backup_box import get_backup_box_data
 from .api.fusionsolar_web.endpoints.battery import get_battery_data
 from .api.fusionsolar_web.endpoints.car_charger import get_car_charger_data
+from .api.fusionsolar_web.endpoints.charger_settings import ChargerSettings
 from .api.fusionsolar_web.endpoints.emma import get_emma_data
 from .api.fusionsolar_web.endpoints.inverter import get_inverter_data
 from .api.fusionsolar_web.endpoints.plant import get_devices_for_plant, get_plant_data
@@ -38,7 +39,8 @@ from .api.fusionsolar_web.exceptions import (
 )
 from .api.fusionsolar_web.http_client import FusionSolarHttpClient
 from .api.kiosk import FusionSolarKiosk, FusionSolarKioskException
-from .const import CONF_INSTALLER, DOMAIN
+from .const import CONF_INSTALLER, DOMAIN, ENTITY_MODE_COMPLEX
+from .utils.helpers import get_entity_mode
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,6 +74,11 @@ class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_device_discovery_at: float = 0.0
         self._device_discovery_interval: float = 900.0
         self._entry_id = config_entry.entry_id
+        self._charger_settings = (
+            ChargerSettings()
+            if get_entity_mode(config_entry) == ENTITY_MODE_COMPLEX
+            else None
+        )
         self._inverter_lifecycle: dict[str, dict[str, Any]] = {}
 
         # Load manual devices if any
@@ -365,7 +372,11 @@ class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             t in device_type for t in ("charger", "charging_pile", "charging pile")
         ):
             device_data = await get_car_charger_data(
-                self.client, device_dn, device_name, device_id
+                self.client,
+                device_dn,
+                device_name,
+                device_id,
+                settings=self._charger_settings,
             )
         elif any(
             t in device_type
