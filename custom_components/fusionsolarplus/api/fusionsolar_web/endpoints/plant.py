@@ -263,9 +263,9 @@ async def get_plant_data(client: Any, plant_id: str, plant_name: str) -> dict:
                         data["flow_grid_power"] = val
 
     # Derive signed battery power
-    measurement_times = energy.get("xAxis", [])
-    charge_series = energy.get("chargePower", [])
-    discharge_series = energy.get("dischargePower", [])
+    measurement_times = energy.get("xAxis") or []
+    charge_series = energy.get("chargePower") or []
+    discharge_series = energy.get("dischargePower") or []
 
     last_common_index = None
     for index in range(len(measurement_times) - 1, -1, -1):
@@ -282,7 +282,8 @@ async def get_plant_data(client: Any, plant_id: str, plant_name: str) -> dict:
             charge_val = float(charge_series[last_common_index])
             discharge_val = float(discharge_series[last_common_index])
             data["flow_battery_power"] = charge_val - discharge_val
-        except ValueError:
+        except (TypeError, ValueError):
+            # Keep the energy-flow reading when the selected pair is invalid.
             pass
 
     has_meter = bool(energy.get("existMeter", False))

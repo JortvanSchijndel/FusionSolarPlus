@@ -305,6 +305,46 @@ class TestPlantEndpoint:
         assert "lifetime_generator_energy" not in values
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("overrides", "flow_power", "expected"),
+        [
+            ({"chargePower": [0, None]}, "2.5", 2.5),
+            ({"dischargePower": [3, None]}, None, None),
+            ({"chargePower": None}, "2.5", 2.5),
+            ({"dischargePower": None}, None, None),
+            ({"xAxis": None}, "2.5", 2.5),
+            ({"chargePower": [0, "--"], "dischargePower": [3, "--"]}, "2.5", -3),
+            ({"chargePower": [0, 0], "dischargePower": [3, 0]}, "2.5", 0),
+        ],
+    )
+    async def test_plant_battery_power_fallback(self, overrides, flow_power, expected):
+        energy = load_fixture("plant_energy_balance.json")
+        energy["data"].update(
+            xAxis=["10:00", "10:05"], chargePower=[0, 1], dischargePower=[3, 2]
+        )
+        energy["data"].update(overrides)
+        flow = load_fixture("plant_energy_flow.json")
+        if flow_power is not None:
+            flow["data"]["flow"]["nodes"].append(
+                {"name": "neteco.pvms.devTypeLangKey.energy_store", "value": flow_power}
+            )
+        client = MagicMock()
+        client.get = AsyncMock(
+            side_effect=[load_fixture("plant_kpi.json"), energy, flow]
+            + [{"success": True, "data": {}}] * 4
+        )
+
+        plant = await get_plant_data(client, "NE=11111111", "My Plant")
+        values = plant["values"]
+
+        assert values["dayPower"] == 15.4
+        assert values["flow_grid_power"] == 1.2
+        if expected is None:
+            assert "flow_battery_power" not in values
+        else:
+            assert values["flow_battery_power"] == expected
+
+    @pytest.mark.asyncio
     async def test_get_plant_data_without_meter_drops_meter_keys(self):
         client = MagicMock()
         client.get = AsyncMock()
