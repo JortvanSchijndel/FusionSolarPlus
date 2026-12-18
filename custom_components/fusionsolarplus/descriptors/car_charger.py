@@ -22,6 +22,61 @@ class CarChargerEntityDescription(SensorEntityDescription):
 
 
 FIXED_DESCRIPTORS = (
+    CarChargerEntityDescription(
+        key="dynamic_power_limit",
+        name="Dynamic Charging Power Limit",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        native_unit_of_measurement="kW",
+        device_class=SensorDeviceClass.POWER,
+    ),
+    CarChargerEntityDescription(
+        key="fixed_power_limit",
+        name="Fixed Maximum Charging Power",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        native_unit_of_measurement="kW",
+        device_class=SensorDeviceClass.POWER,
+    ),
+    CarChargerEntityDescription(
+        key="configured_working_mode",
+        name="Configured Working Mode",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    CarChargerEntityDescription(
+        key="maximum_charge_current",
+        name="Maximum Charge Current",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        native_unit_of_measurement="A",
+        device_class=SensorDeviceClass.CURRENT,
+    ),
+    CarChargerEntityDescription(
+        key="automatic_phase_switching",
+        name="Automatic Phase Switching",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    CarChargerEntityDescription(
+        key="connector_locking_mode",
+        name="Connector Locking Mode",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    CarChargerEntityDescription(
+        key="pv_grid_power_limit",
+        name="Maximum Grid Power in PV Mode",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        native_unit_of_measurement="kW",
+        device_class=SensorDeviceClass.POWER,
+    ),
+    CarChargerEntityDescription(
+        key="pv_start_threshold",
+        name="PV Surplus Start Threshold",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        native_unit_of_measurement="kW",
+        device_class=SensorDeviceClass.POWER,
+    ),
+    CarChargerEntityDescription(
+        key="dynamic_charge_power_enabled",
+        name="Dynamic Charging Power Enabled",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
     # Connector (charging pile) signals
     CarChargerEntityDescription(
         key="connector_number",
