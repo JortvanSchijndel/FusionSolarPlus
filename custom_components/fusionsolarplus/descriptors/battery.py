@@ -253,6 +253,29 @@ PATTERN_DESCRIPTORS = (
         pattern=r"^module_(\d+)_bp_(\d+)_(.*)$",
         name_template="[Module {n} - BP {bp}] {prop}",
     ),
+    BatteryPatternDescription(
+        pattern=r"^module_(\d+)_pack_soc_spread$",
+        name_template="[Module {n}] Battery Pack SOC Spread",
+        native_unit_of_measurement="pp",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    BatteryPatternDescription(
+        pattern=r"^module_(\d+)_pack_voltage_spread$",
+        name_template="[Module {n}] Battery Pack Voltage Spread",
+        native_unit_of_measurement="V",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.MEASUREMENT,
+        device_class=SensorDeviceClass.VOLTAGE,
+    ),
+    BatteryPatternDescription(
+        pattern=r"^module_(\d+)_pack_temperature_spread$",
+        name_template="[Module {n}] Battery Pack Temperature Spread",
+        native_unit_of_measurement="°C",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.MEASUREMENT,
+        device_class=getattr(SensorDeviceClass, "TEMPERATURE_DELTA", None),
+    ),
     # Module level patterns
     BatteryPatternDescription(
         pattern=r"^module_(\d+)_soc$",

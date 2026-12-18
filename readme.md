@@ -251,6 +251,9 @@ During setup (and later by clicking **Configure** on the integration entry), you
 | [Module {n} - BP {bp}] Operating Status | Sensor | Complex | — |
 | [Module {n} - BP {bp}] Battery Health Check | Diagnostic | Complex | — |
 | [Module {n} - BP {bp}] Heating Status | Sensor | Complex | — |
+| [Module {n}] Battery Pack SOC Spread | Diagnostic | Complex | pp |
+| [Module {n}] Battery Pack Voltage Spread | Diagnostic | Complex | V |
+| [Module {n}] Battery Pack Temperature Spread | Diagnostic | Complex | °C |
 | [Module {n}] SOC | Sensor | Complex | % |
 | [Module {n}] Charge/Discharge Power | Sensor | Complex | kW |
 | [Module {n}] Internal Temperature | Sensor | Complex | °C |
@@ -262,6 +265,10 @@ During setup (and later by clicking **Configure** on the integration entry), you
 | [Module {n}] Bus Current | Sensor | Complex | A |
 | [Module {n}] Working Status | Sensor | Complex | — |
 | [Module {n}] FE Connection | Diagnostic | Complex | — |
+
+Pack spreads compare installed packs within a module. SOC spread is measured in percentage points (pp).
+Temperature spread runs from the lowest pack minimum to the highest pack maximum.
+Each spread requires at least two packs and matching measurement timestamps for that metric.
 
 ### EMMA
 | Entity | Category | Mode | Unit |
