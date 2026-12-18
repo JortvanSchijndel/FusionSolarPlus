@@ -13,6 +13,7 @@ from custom_components.fusionsolarplus.api.fusionsolar_web.endpoints.battery imp
     get_battery_data,
 )
 from custom_components.fusionsolarplus.api.fusionsolar_web.endpoints.car_charger import (
+    get_car_charger_data,
     normalize_car_charger_values,
 )
 from custom_components.fusionsolarplus.api.fusionsolar_web.endpoints.inverter import (
@@ -417,3 +418,95 @@ class TestBackupBoxAndCarChargerEndpoints:
         assert values["status"] == "Charging"
         assert values["output_power"] == 7.4
         assert values["energy_charged"] == 18.5
+
+    @pytest.mark.parametrize("extra_first", [True, False])
+    def test_car_charger_ignores_unrelated_groups(self, extra_first):
+        requested = {
+            "11": [
+                {"id": 10004, "realValue": "PV Power Charging"},
+                {"id": 10013, "value": "7.4"},
+                {"id": 10001, "value": "1"},
+            ],
+            "22": [{"id": 10001, "value": "FW-A"}],
+        }
+        extra = {
+            "33": [
+                {"id": 10004, "realValue": "Idle"},
+                {"id": 10013, "value": "0"},
+                {"id": 10001, "value": "FW-B"},
+                {"id": 455770003, "value": "unrelated-serial"},
+            ]
+        }
+        raw_data = extra | requested if extra_first else requested | extra
+
+        assert normalize_car_charger_values(
+            raw_data, {"dn_id_1": 11, "dn_id_2": 22}
+        ) == {
+            "status": "PV Power Charging",
+            "output_power": 7.4,
+            "connector_number": 1,
+            "fw_version": "FW-A",
+        }
+
+    def test_car_charger_fallback_without_matching_groups(self):
+        raw_data = {"other": [{"id": 10013, "value": "7.4"}]}
+        assert normalize_car_charger_values(
+            raw_data, {"dn_id_1": "conn_1", "dn_id_2": "dev_1"}
+        ) == {"output_power": 7.4}
+
+    def test_car_charger_partial_response_does_not_invent_device_identity(self):
+        raw_data = {
+            11: [{"id": 10004, "value": "Charging"}],
+            33: [{"id": 455770003, "value": "unrelated-serial"}],
+        }
+        assert normalize_car_charger_values(
+            raw_data, {"dn_id_1": "11", "dn_id_2": "22"}
+        ) == {"status": "Charging"}
+
+    @pytest.mark.parametrize("known_id", ["dn_id_1", "dn_id_2"])
+    def test_car_charger_missing_id_is_not_a_group(self, known_id):
+        raw_data = {
+            "11": [],
+            "None": [
+                {"id": 455770003, "value": "unrelated-serial"},
+                {"id": 10004, "value": "Idle"},
+            ],
+        }
+        assert normalize_car_charger_values(raw_data, {known_id: 11}) == {}
+
+    @pytest.mark.parametrize(
+        "connector, device", [({}, {"dnId": 22}), ({"elementId": 11}, {})]
+    )
+    @pytest.mark.asyncio
+    async def test_car_charger_requires_both_ids(self, connector, device):
+        client = MagicMock()
+        client.post = AsyncMock(return_value={"childList": [connector]})
+        client.get = AsyncMock(return_value={"data": {"mo": device}})
+
+        result = await get_car_charger_data(client, "dn", "Charger", "original")
+
+        client.post.assert_awaited_once()
+        assert result["device_id"] == "original"
+        assert result["values"] == {}
+
+    @pytest.mark.asyncio
+    async def test_car_charger_uses_only_requested_serial_number(self):
+        client = MagicMock()
+        client.post = AsyncMock(
+            side_effect=[
+                {"childList": [{"elementId": 11}]},
+                {
+                    "22": [{"id": 455770003, "value": "expected-serial"}],
+                    "33": [{"id": 455770003, "value": "unrelated-serial"}],
+                },
+            ]
+        )
+        client.get = AsyncMock(return_value={"data": {"mo": {"dnId": 22}}})
+
+        result = await get_car_charger_data(client, "dn", "Charger", "original")
+
+        assert client.post.await_args.kwargs["json"]["conditions"] == [
+            {"dnId": "11", "queryAll": True},
+            {"dnId": "22", "queryAll": True},
+        ]
+        assert result["device_id"] == "expected-serial"
