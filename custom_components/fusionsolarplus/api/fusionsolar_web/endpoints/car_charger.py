@@ -84,6 +84,11 @@ CHARGER_DEVICE_SIGNALS = {
 }
 
 
+def _dn_id(value: Any) -> str | None:
+    """Compare numeric and text IDs consistently without stringifying missing IDs."""
+    return None if is_missing_value(value) else str(value)
+
+
 def normalize_car_charger_values(raw_data: dict, id_map: dict) -> dict[str, Any]:
     """Normalize connector and charger-device signal lists into semantic keys.
 
@@ -92,8 +97,14 @@ def normalize_car_charger_values(raw_data: dict, id_map: dict) -> dict[str, Any]
     """
     values: dict[str, Any] = {}
 
-    dn_id_1 = id_map.get("dn_id_1")  # Connector
-    dn_id_2 = id_map.get("dn_id_2")  # Device
+    dn_id_1 = _dn_id(id_map.get("dn_id_1"))  # Connector
+    dn_id_2 = _dn_id(id_map.get("dn_id_2"))  # Device
+
+    # Only use the combined fallback for responses without identifiable groups.
+    has_requested_group = any(
+        str(group) in (dn_id_1, dn_id_2) and isinstance(signals, list)
+        for group, signals in raw_data.items()
+    )
 
     for signal_type_id_str, signals_list in raw_data.items():
         if not isinstance(signals_list, list):
@@ -101,10 +112,12 @@ def normalize_car_charger_values(raw_data: dict, id_map: dict) -> dict[str, Any]
 
         signal_type_id = str(signal_type_id_str)
 
-        if signal_type_id == str(dn_id_1):
+        if signal_type_id == dn_id_1:
             signal_map = CHARGING_PILE_SIGNALS
-        elif signal_type_id == str(dn_id_2):
+        elif signal_type_id == dn_id_2:
             signal_map = CHARGER_DEVICE_SIGNALS
+        elif has_requested_group:
+            continue
         else:
             signal_map = {**CHARGING_PILE_SIGNALS, **CHARGER_DEVICE_SIGNALS}
 
@@ -148,14 +161,14 @@ async def get_car_charger_data(
     tree_res = await client.post(url, json=payload)
     dn_id_1 = None
     if tree_res and "childList" in tree_res and tree_res["childList"]:
-        dn_id_1 = str(tree_res["childList"][0].get("elementId"))
+        dn_id_1 = _dn_id(tree_res["childList"][0].get("elementId"))
 
     url_mo = "/rest/pvms/web/device/v1/mo-details"
     params = {"dn": device_dn, "_": round(time.time() * 1000)}
     mo_res = await client.get(url_mo, params=params)
     dn_id_2 = None
     if mo_res and "data" in mo_res:
-        dn_id_2 = str(mo_res.get("data", {}).get("mo", {}).get("dnId"))
+        dn_id_2 = _dn_id(mo_res.get("data", {}).get("mo", {}).get("dnId"))
 
     values: dict[str, Any] = {}
     if dn_id_1 and dn_id_2:
