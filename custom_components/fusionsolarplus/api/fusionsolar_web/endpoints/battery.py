@@ -7,6 +7,7 @@ power limits, SOC cutoffs, and forced charge/discharge commands).
 """
 
 import logging
+import math
 import re
 import time
 from typing import Any
@@ -202,6 +203,74 @@ async def forced_charge_discharge(
     return await set_battery_config_signals(client, device_dn, changes)
 
 
+def _pack_spreads(module_id: str, signals: list[dict]) -> dict[str, float | None]:
+    """Compute each spread from a complete, simultaneous set of installed packs."""
+    # Unused slots report zero measurements too. Only No. identifies occupancy.
+    slots: dict[str, dict[str, dict | None]] = {i: {} for i in ("1", "2", "3")}
+    for signal in signals:
+        match = re.fullmatch(
+            rf"\[Module {module_id}\] \[Battery pack ([123])\] (.+)",
+            signal.get("name") or "",
+        )
+        if match:
+            slot, field = match.groups()
+            fields = slots[slot]
+            fields[field] = signal if field not in fields else None
+
+    packs = []
+    for slot, fields in slots.items():
+        number = (fields.get("No.") or {}).get("realValue")
+        try:
+            number = float(str(number))
+        except ValueError:
+            return {}
+        if number == int(slot):
+            packs.append(fields)
+        elif number != 0:
+            return {}
+    if len(packs) < 2:
+        return {}
+
+    def spread(low: str, high: str, unit: str) -> float | None:
+        times = set()
+        readings = []
+        for pack in packs:
+            for field in dict.fromkeys((low, high)):
+                signal = pack.get(field)
+                if not signal or str(signal.get("unit")).replace("℃", "°C") != unit:
+                    return None
+                stamp = str(signal.get("latestTime"))
+                if not re.fullmatch(r"[1-9][0-9]*", stamp):
+                    return None
+                times.add(stamp)
+                try:
+                    value = float(str(signal.get("realValue")))
+                except ValueError:
+                    return None
+                if not math.isfinite(value):
+                    return None
+                if unit == "%" and not 0 <= value <= 100:
+                    return None
+                if unit == "V" and value <= 0:
+                    return None
+                readings.append(value)
+            if low != high and readings[-2] > readings[-1]:
+                return None
+        if len(times) != 1:
+            return None
+        delta = max(readings) - min(readings)
+        return round(delta, 6) if math.isfinite(delta) else None
+
+    prefix = f"module_{module_id}_pack_"
+    return {
+        prefix + "soc_spread": spread("SOC", "SOC", "%"),
+        prefix + "voltage_spread": spread("Voltage", "Voltage", "V"),
+        prefix + "temperature_spread": spread(
+            "Minimum temperature", "Maximum temperature", "°C"
+        ),
+    }
+
+
 async def get_battery_data(
     client: Any,
     device_dn: str,
@@ -295,6 +364,8 @@ async def get_battery_data(
             values[key] = (
                 None if is_missing_value(raw_val) else parse_float_or_raw(raw_val)
             )
+
+        values.update(_pack_spreads(module_id, module_signals))
 
     config_ranges: dict[str, dict[str, float]] = {}
     if include_config:
