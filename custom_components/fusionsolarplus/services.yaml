@@ -68,3 +68,21 @@ forced_charge_discharge:
           step: 1
           unit_of_measurement: "%"
           mode: box
+
+get_charger_history:
+  name: Get charger history
+  description: Return cumulative energy and output power readings for one local day from a single-connector charger.
+  fields:
+    device_id:
+      name: Charger
+      description: Choose the charger device.
+      required: true
+      selector:
+        device:
+          integration: fusionsolarplus
+    date:
+      name: Date
+      description: Day in the Home Assistant time zone.
+      required: true
+      selector:
+        date:
