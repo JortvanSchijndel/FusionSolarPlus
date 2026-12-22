@@ -274,6 +274,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 entry,
                 {},
                 keep_legacy_entity_ids=keep_legacy,
+                device_data=coord.data,
             )
             _LOGGER.info("v2 -> v3 entity migration stats: %s", stats)
             for old_entry in v2_entries_to_migrate:

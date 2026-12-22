@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Collection
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -297,6 +298,8 @@ def map_v2_unique_id_to_v3(
     device_id: str,
     old_unique_id: str,
     original_name: str | None = None,
+    *,
+    reported_keys: Collection[str] = (),
 ) -> tuple[str, str] | None:
     """Map a v2 entity unique_id to (v3_platform, v3_unique_id), or None if unmapped."""
     prefix = f"{device_id}_"
@@ -332,7 +335,9 @@ def map_v2_unique_id_to_v3(
             if mod_key and not mod_key.startswith(f"module_{module_id}_"):
                 return None
             return ("sensor", f"{device_id}_{mod_key}") if mod_key else None
-        if suffix in _BATTERY_LEGACY_SIGNAL_MAP:
+        # Some batteries still publish 100xx signals in v3. Keep a reported
+        # key even if its first value is unavailable, just as sensor setup does.
+        if suffix in _BATTERY_LEGACY_SIGNAL_MAP and suffix not in reported_keys:
             return ("sensor", f"{device_id}_{_BATTERY_LEGACY_SIGNAL_MAP[suffix]}")
         if suffix.isdigit():
             return ("sensor", f"{device_id}_{suffix}")
@@ -360,6 +365,8 @@ def migrate_entity_registry_for_entries(
     new_entry: ConfigEntry,
     device_id_to_reg_id: dict[str, str],
     keep_legacy_entity_ids: bool,
+    *,
+    device_data: dict[str, Any] | None = None,
 ) -> dict[str, int]:
     """Migrate entity registry entries from v2 ConfigEntries to the new v3 ConfigEntry.
 
@@ -387,6 +394,7 @@ def migrate_entity_registry_for_entries(
         if not device_type or not device_id:
             continue
 
+        values = (device_data or {}).get(device_id, {}).get("values", {})
         reg_entries = er.async_entries_for_config_entry(ent_reg, old_entry.entry_id)
         for old_ent in reg_entries:
             mapped = map_v2_unique_id_to_v3(
@@ -394,6 +402,7 @@ def migrate_entity_registry_for_entries(
                 device_id,
                 old_ent.unique_id,
                 original_name=old_ent.original_name,
+                reported_keys=values,
             )
             if not mapped:
                 stats["skipped_unmapped"] += 1
