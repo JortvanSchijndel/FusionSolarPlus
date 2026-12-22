@@ -49,7 +49,9 @@ _BATTERY_LEGACY_SIGNAL_MAP: dict[str, str] = {
 }
 
 # Battery module signal IDs -> v3 semantic suffix (formatted with module/bp index)
-# Derived from v2 BATTERY_MODULE_SIGNALS_1..4 (each module has its own signal IDs).
+# From v2 devices/battery/const.py at 8c12da8. Omit the identity and firmware
+# fields filtered by get_battery_data. Packs on modules 3 and 4 have different
+# readings and signal IDs, so the order in MODULE_SIGNALS is not a mapping.
 _BATTERY_MODULE_SIGNAL_MAP: dict[str, str] = {
     # Module 1
     "230320459": "module_1_working_status",
@@ -91,18 +93,18 @@ _BATTERY_MODULE_SIGNAL_MAP: dict[str, str] = {
     "230320499": "module_1_bp_2_heating_status",
     "230320500": "module_1_bp_3_heating_status",
     # Module 2
-    "230320478": "module_2_working_status",
-    "230320482": "module_2_soc",
-    "230320491": "module_2_charge_and_discharge_power",
-    "230320481": "module_2_internal_temperature",
-    "230320488": "module_2_daily_charge_energy",
-    "230320489": "module_2_daily_discharge_energy",
-    "230320208": "module_2_total_discharge_energy",
-    "230320479": "module_2_bus_voltage",
-    "230320480": "module_2_bus_current",
+    "230320464": "module_2_working_status",
+    "230320468": "module_2_soc",
+    "230320474": "module_2_charge_and_discharge_power",
+    "230320467": "module_2_internal_temperature",
+    "230320471": "module_2_daily_charge_energy",
+    "230320472": "module_2_daily_discharge_energy",
+    "230320115": "module_2_total_discharge_energy",
+    "230320465": "module_2_bus_voltage",
+    "230320466": "module_2_bus_current",
     "230320515": "module_2_fe_connection",
-    "230320207": "module_2_total_charge_energy",
-    "230320200": "module_2_bp_1_operating_status",
+    "230320114": "module_2_total_charge_energy",
+    "230320199": "module_2_bp_1_operating_status",
     "230320214": "module_2_bp_2_operating_status",
     "230320229": "module_2_bp_3_operating_status",
     "230320205": "module_2_bp_1_voltage",
@@ -117,18 +119,96 @@ _BATTERY_MODULE_SIGNAL_MAP: dict[str, str] = {
     "230320453": "module_2_bp_1_minimum_temperature",
     "230320455": "module_2_bp_2_minimum_temperature",
     "230320457": "module_2_bp_3_minimum_temperature",
-    "230320201": "module_2_bp_1_soc",
+    "230320200": "module_2_bp_1_soc",
     "230320215": "module_2_bp_2_soc",
     "230320230": "module_2_bp_3_soc",
-    "230320211": "module_2_bp_1_total_discharge_energy",
-    "230320225": "module_2_bp_2_total_discharge_energy",
-    "230320240": "module_2_bp_3_total_discharge_energy",
+    "230320209": "module_2_bp_1_total_discharge_energy",
+    "230320224": "module_2_bp_2_total_discharge_energy",
+    "230320239": "module_2_bp_3_total_discharge_energy",
     "230320495": "module_2_bp_1_battery_health_check",
     "230320496": "module_2_bp_2_battery_health_check",
     "230320497": "module_2_bp_3_battery_health_check",
     "230320501": "module_2_bp_1_heating_status",
     "230320502": "module_2_bp_2_heating_status",
     "230320503": "module_2_bp_3_heating_status",
+    # Module 3
+    "230320526": "module_3_working_status",
+    "230320529": "module_3_soc",
+    "230320527": "module_3_charge_and_discharge_power",
+    "230320535": "module_3_internal_temperature",
+    "230320532": "module_3_daily_charge_energy",
+    "230320533": "module_3_daily_discharge_energy",
+    "230320539": "module_3_total_discharge_energy",
+    "230320528": "module_3_bus_voltage",
+    "230320534": "module_3_bus_current",
+    "230320516": "module_3_fe_connection",
+    "230320538": "module_3_total_charge_energy",
+    "230320545": "module_3_bp_1_operating_status",
+    "230320556": "module_3_bp_2_operating_status",
+    "230320567": "module_3_bp_3_operating_status",
+    "230320549": "module_3_bp_1_voltage",
+    "230320560": "module_3_bp_2_voltage",
+    "230320571": "module_3_bp_3_voltage",
+    "230320548": "module_3_bp_1_charge_discharge_power",
+    "230320559": "module_3_bp_2_charge_discharge_power",
+    "230320570": "module_3_bp_3_charge_discharge_power",
+    "230320576": "module_3_bp_1_maximum_temperature",
+    "230320578": "module_3_bp_2_maximum_temperature",
+    "230320580": "module_3_bp_3_maximum_temperature",
+    "230320577": "module_3_bp_1_minimum_temperature",
+    "230320579": "module_3_bp_2_minimum_temperature",
+    "230320581": "module_3_bp_3_minimum_temperature",
+    "230320546": "module_3_bp_1_capacity",
+    "230320557": "module_3_bp_2_capacity",
+    "230320568": "module_3_bp_3_capacity",
+    "230320552": "module_3_bp_1_current",
+    "230320563": "module_3_bp_2_current",
+    "230320574": "module_3_bp_3_current",
+    "230320553": "module_3_bp_1_soc",
+    "230320564": "module_3_bp_2_soc",
+    "230320575": "module_3_bp_3_soc",
+    "230320504": "module_3_bp_1_high_voltage_fuse_status",
+    "230320505": "module_3_bp_2_high_voltage_fuse_status",
+    "230320506": "module_3_bp_3_high_voltage_fuse_status",
+    # Module 4
+    "230320583": "module_4_working_status",
+    "230320586": "module_4_soc",
+    "230320584": "module_4_charge_and_discharge_power",
+    "230320592": "module_4_internal_temperature",
+    "230320589": "module_4_daily_charge_energy",
+    "230320590": "module_4_daily_discharge_energy",
+    "230320596": "module_4_total_discharge_energy",
+    "230320585": "module_4_bus_voltage",
+    "230320591": "module_4_bus_current",
+    "230320517": "module_4_fe_connection",
+    "230320595": "module_4_total_charge_energy",
+    "230320602": "module_4_bp_1_operating_status",
+    "230320613": "module_4_bp_2_operating_status",
+    "230320624": "module_4_bp_3_operating_status",
+    "230320606": "module_4_bp_1_voltage",
+    "230320617": "module_4_bp_2_voltage",
+    "230320628": "module_4_bp_3_voltage",
+    "230320605": "module_4_bp_1_charge_discharge_power",
+    "230320616": "module_4_bp_2_charge_discharge_power",
+    "230320627": "module_4_bp_3_charge_discharge_power",
+    "230320633": "module_4_bp_1_maximum_temperature",
+    "230320635": "module_4_bp_2_maximum_temperature",
+    "230320637": "module_4_bp_3_maximum_temperature",
+    "230320634": "module_4_bp_1_minimum_temperature",
+    "230320636": "module_4_bp_2_minimum_temperature",
+    "230320638": "module_4_bp_3_minimum_temperature",
+    "230320603": "module_4_bp_1_capacity",
+    "230320614": "module_4_bp_2_capacity",
+    "230320625": "module_4_bp_3_capacity",
+    "230320609": "module_4_bp_1_current",
+    "230320620": "module_4_bp_2_current",
+    "230320631": "module_4_bp_3_current",
+    "230320610": "module_4_bp_1_soc",
+    "230320621": "module_4_bp_2_soc",
+    "230320632": "module_4_bp_3_soc",
+    "230320507": "module_4_bp_1_high_voltage_fuse_status",
+    "230320508": "module_4_bp_2_high_voltage_fuse_status",
+    "230320509": "module_4_bp_3_high_voltage_fuse_status",
 }
 
 _OPTIMIZER_METRIC_MAP: dict[str, str] = {
@@ -247,8 +327,10 @@ def map_v2_unique_id_to_v3(
 
     if device_type == "Battery":
         if suffix.startswith("module") and "_" in suffix:
-            _, sig_id = suffix.split("_", 1)
+            module_id, sig_id = suffix.removeprefix("module").split("_", 1)
             mod_key = _BATTERY_MODULE_SIGNAL_MAP.get(sig_id)
+            if mod_key and not mod_key.startswith(f"module_{module_id}_"):
+                return None
             return ("sensor", f"{device_id}_{mod_key}") if mod_key else None
         if suffix in _BATTERY_LEGACY_SIGNAL_MAP:
             return ("sensor", f"{device_id}_{_BATTERY_LEGACY_SIGNAL_MAP[suffix]}")
