@@ -309,3 +309,92 @@ async def test_migration_repair_flow_auto_login_and_fallback(hass: HomeAssistant
         assert call_data["plant_id"] == "NE=1"
         assert call_data["keep_legacy_entity_ids"] is True
         assert call_data["_v2_migrate_entry_ids"] == ["old_1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("values", "expected_suffix"),
+    [
+        ({"10006": 11.0}, "10006"),
+        ({"10006": None}, "10006"),
+        ({"10006": 0.0, "37004": 35.0}, "10006"),
+        ({"37004": 35.0}, "37004"),
+        ({}, "37004"),
+    ],
+)
+async def test_battery_setup_migrates_to_reported_signal(
+    hass: HomeAssistant, values, expected_suffix
+):
+    """The first refresh determines which SOC sensor keeps the user's history."""
+    old = _make_v2_entry("old_battery", "Battery", "NE=3", "Battery")
+    new = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id="new_plant",
+        data={
+            "login_type": "credentials",
+            "plant_id": "NE=1",
+            "username": "user@test.com",
+            "password": "secret",
+            "subdomain": "region01eu5",
+            "_v2_migrate_entry_ids": [old.entry_id],
+        },
+    )
+    old.add_to_hass(hass)
+    new.add_to_hass(hass)
+    registry = er.async_get(hass)
+    previous = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "NE=3_10006",
+        config_entry=old,
+        suggested_object_id="house_soc",
+    )
+    registry.async_update_entity(previous.entity_id, name="House battery")
+
+    with (
+        patch(
+            "custom_components.fusionsolarplus.FusionSolarCoordinator"
+        ) as coordinator,
+        patch.object(hass.config_entries, "async_forward_entry_setups", AsyncMock()),
+        patch.object(hass.config_entries, "async_remove", AsyncMock()) as remove,
+    ):
+        coordinator.return_value.async_config_entry_first_refresh = AsyncMock()
+        coordinator.return_value.data = {
+            "NE=3": {"device_type": "battery", "values": values},
+            "NE=4": {"device_type": "battery", "values": {"10006": 73.0}},
+        }
+        assert await async_setup_entry(hass, new)
+        remove.assert_awaited_once_with(old.entry_id)
+
+    unique_id = f"NE=3_{expected_suffix}"
+    assert (
+        registry.async_get_entity_id("sensor", DOMAIN, unique_id) == previous.entity_id
+    )
+    updated = registry.async_get(previous.entity_id)
+    assert updated is not None
+    assert updated.config_entry_id == new.entry_id
+    assert updated.name == "House battery"
+
+
+@pytest.mark.parametrize(
+    ("signal", "fallback"),
+    [
+        ("10001", "37015"),
+        ("10002", "37016"),
+        ("10003", "37000"),
+        ("10004", "37001"),
+        ("10005", "37003"),
+        ("10006", "37004"),
+    ],
+)
+def test_battery_mapping_prefers_a_reported_legacy_key(signal, fallback):
+    """Use the original ID only if the same signal is present on this device."""
+    uid = f"NE=3_{signal}"
+    assert map_v2_unique_id_to_v3("Battery", "NE=3", uid, reported_keys={signal}) == (
+        "sensor",
+        uid,
+    )
+    assert map_v2_unique_id_to_v3("Battery", "NE=3", uid, reported_keys={fallback}) == (
+        "sensor",
+        f"NE=3_{fallback}",
+    )
