@@ -307,6 +307,78 @@ class TestPlantEndpoint:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
+        "payload",
+        [
+            None,
+            {"flow": None},
+            {"flow": {"nodes": None, "links": None}},
+            {"flow": {"nodes": [None, {"name": "neteco.pvms.devTypeLangKey.meter"}]}},
+        ],
+    )
+    async def test_incomplete_flow_keeps_kpis_and_energy(self, payload):
+        client = MagicMock()
+        client.get = AsyncMock(
+            side_effect=[
+                load_fixture("plant_kpi.json"),
+                load_fixture("plant_energy_balance.json"),
+                {"success": True, "data": payload},
+            ]
+            + [{"success": True, "data": {}}] * 4
+        )
+        values = (await get_plant_data(client, "NE=11111111", "Home"))["values"]
+        assert values["dayPower"] == 15.4
+        assert values["totalFeedInEnergy"] == 7.2
+        assert "flow_grid_power" not in values
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("meter", "raw", "export", "expected"),
+        [
+            (False, "--", True, None),
+            (False, "n/a", False, None),
+            (False, "NaN", True, None),
+            (False, True, False, None),
+            (False, {}, True, None),
+            (False, 0, True, 0),
+            (False, "1.5", True, -1.5),
+            (False, "1.5", False, 1.5),
+            (True, None, True, None),
+            (True, "1.5 kW", True, -1.5),
+            (True, "0.0001 kW", False, 0),
+            (True, "inf kW", False, None),
+        ],
+    )
+    async def test_grid_flow_readings(self, meter, raw, export, expected):
+        response = load_fixture("plant_energy_flow.json")
+        flow = response["data"]["flow"]
+        link = flow["links"][0]
+        if meter:
+            link["description"] = {"value": raw} if raw is not None else None
+        else:
+            flow["nodes"].pop(1)
+            flow["nodes"][0]["value"] = raw
+            link["toNode"] = "inv_1"
+        if export:
+            link["fromNode"], link["toNode"] = link["toNode"], link["fromNode"]
+        client = MagicMock()
+        client.get = AsyncMock(
+            side_effect=[
+                load_fixture("plant_kpi.json"),
+                load_fixture("plant_energy_balance.json"),
+                response,
+            ]
+            + [{"success": True, "data": {}}] * 4
+        )
+        values = (await get_plant_data(client, "NE=11111111", "Home"))["values"]
+        assert values["dayPower"] == 15.4
+        assert values["flow_load_power"] == 3.5
+        if expected is None:
+            assert "flow_grid_power" not in values
+        else:
+            assert values["flow_grid_power"] == expected
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
         ("overrides", "flow_power", "expected"),
         [
             ({"chargePower": [0, None]}, "2.5", 2.5),

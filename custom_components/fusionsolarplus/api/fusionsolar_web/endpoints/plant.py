@@ -7,6 +7,7 @@ KPI, energy-flow, and multi-period energy-balance aggregation.
 
 import asyncio
 import logging
+import math
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -132,6 +133,50 @@ async def get_devices_for_plant(client: Any, plant_id: str) -> list[dict]:
     return devices
 
 
+def _grid_power(grid: dict, meter: dict, links: list[dict]) -> float | None:
+    """Read signed kW from the meter link or, without a meter, the grid node."""
+    grid_id = grid.get("id")
+    if not grid_id:
+        return None
+
+    for link in links:
+        source, target = link.get("fromNode"), link.get("toNode")
+        if (
+            not source
+            or not target
+            or source == target
+            or grid_id not in (source, target)
+        ):
+            continue
+        if meter:
+            meter_id = meter.get("id")
+            if not meter_id or meter_id not in (source, target):
+                continue
+            description = link.get("description")
+            reading = (
+                description.get("value") if isinstance(description, dict) else None
+            )
+            if not isinstance(reading, str) or " " not in reading:
+                continue
+            raw = reading.split(" ", 1)[0]
+        else:
+            if link.get("flowing") != "FORWARD":
+                continue
+            raw = grid.get("value")
+
+        if isinstance(raw, bool) or is_missing_value(raw):
+            continue
+        try:
+            value = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if math.isfinite(value):
+            if abs(value) < 1e-3:
+                return 0.0
+            return -value if target == grid_id else value
+    return None
+
+
 async def get_plant_data(client: Any, plant_id: str, plant_name: str) -> dict:
     """Retrieve current plant KPI and energy flow data."""
     ts = round(time.time() * 1000)
@@ -178,89 +223,38 @@ async def get_plant_data(client: Any, plant_id: str, plant_name: str) -> dict:
     params_flow = {"stationDn": plant_id, "featureId": "aifc", "_": ts}
     flow_data = await client.get(url_flow, params=params_flow)
 
-    if flow_data and "data" in flow_data and "flow" in flow_data["data"]:
-        flow = flow_data["data"]["flow"]
-        nodes = flow.get("nodes", [])
-        links = flow.get("links", [])
+    flow_payload = flow_data.get("data") if isinstance(flow_data, dict) else None
+    flow = flow_payload.get("flow") if isinstance(flow_payload, dict) else None
+    if isinstance(flow, dict):
+        nodes = flow.get("nodes")
+        links = flow.get("links")
+        nodes = (
+            [n for n in nodes if isinstance(n, dict)] if isinstance(nodes, list) else []
+        )
+        links = (
+            [link for link in links if isinstance(link, dict)]
+            if isinstance(links, list)
+            else []
+        )
 
-        def get_node_value(name: str):
-            """Return the value for a named node in the energy-flow graph."""
-            for node in nodes:
-                if node.get("name") == name:
-                    return node.get("value")
-            return None
+        def node(name: str) -> dict:
+            return next((n for n in nodes if n.get("name") == name), {})
 
-        data["flow_solar_power"] = get_node_value("neteco.pvms.devTypeLangKey.string")
-        data["flow_battery_power"] = get_node_value(
+        data["flow_solar_power"] = node("neteco.pvms.devTypeLangKey.string").get(
+            "value"
+        )
+        data["flow_battery_power"] = node(
             "neteco.pvms.devTypeLangKey.energy_store"
-        )
-        data["flow_load_power"] = get_node_value(
-            "neteco.pvms.KPI.kpiView.electricalLoad"
-        )
-
-        grid_id = next(
-            (
-                n["id"]
-                for n in nodes
-                if n.get("name")
-                == "neteco.pvms.partials.main.dm.detailInfo.curInfo.grid"
-            ),
-            None,
-        )
-        meter_id = next(
-            (
-                n["id"]
-                for n in nodes
-                if n.get("name") == "neteco.pvms.devTypeLangKey.meter"
-            ),
-            None,
+        ).get("value")
+        data["flow_load_power"] = node("neteco.pvms.KPI.kpiView.electricalLoad").get(
+            "value"
         )
 
-        if grid_id and meter_id:
-            # Scene with meter
-            for link in links:
-                from_node = link.get("fromNode")
-                to_node = link.get("toNode")
-                is_import = from_node == grid_id and to_node == meter_id
-                is_export = from_node == meter_id and to_node == grid_id
-                if is_import or is_export:
-                    desc = link.get("description", {})
-                    val_str = desc.get("value")
-                    if val_str and " " in val_str:
-                        try:
-                            val = float(val_str.split(" ")[0])
-                            val = val if is_import else -val
-                            if abs(val) < 1e-3:
-                                val = 0.0
-                            data["flow_grid_power"] = val
-                        except ValueError:
-                            pass
-                    break
-        elif grid_id:
-            # Scene without meter
-            grid_node = next((n for n in nodes if n.get("id") == grid_id), None)
-            if grid_node is not None:
-                grid_val = grid_node.get("value")
-                if grid_val is not None:
-                    is_export = any(
-                        lnk.get("toNode") == grid_id and lnk.get("flowing") == "FORWARD"
-                        for lnk in links
-                    )
-                    is_import = any(
-                        lnk.get("fromNode") == grid_id
-                        and lnk.get("flowing") == "FORWARD"
-                        for lnk in links
-                    )
-                    if is_export:
-                        val = -float(grid_val)
-                        if abs(val) < 1e-3:
-                            val = 0.0
-                        data["flow_grid_power"] = val
-                    elif is_import:
-                        val = float(grid_val)
-                        if abs(val) < 1e-3:
-                            val = 0.0
-                        data["flow_grid_power"] = val
+        grid = node("neteco.pvms.partials.main.dm.detailInfo.curInfo.grid")
+        meter = node("neteco.pvms.devTypeLangKey.meter")
+        grid_power = _grid_power(grid, meter, links)
+        if grid_power is not None:
+            data["flow_grid_power"] = grid_power
 
     # Derive signed battery power
     measurement_times = energy.get("xAxis") or []
