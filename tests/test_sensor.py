@@ -407,3 +407,42 @@ class TestSensorEntityIdAndMigration:
         assert "daily_energy" in keys
         assert "output_reactive_power" not in keys
         assert "opt_1_1_power" not in keys
+
+
+@pytest.mark.parametrize("key", ["daily_energy", "cumulative_energy"])
+def test_confirmation_counts_polls_not_property_reads(mock_coordinator, key):
+    """Repeated state serialization must not confirm a single dropped sample."""
+    sensor = FusionSolarSensor(
+        mock_coordinator,
+        "INV_1",
+        "SUN2000",
+        key,
+        resolve_inverter_desc(key),
+        mock_coordinator.data["INV_1"],
+    )
+    original = sensor.native_value
+    for expected in (None, None, 3.0):
+        device = mock_coordinator.data["INV_1"]
+        mock_coordinator.data = {"INV_1": {**device, "values": {key: 3.0}}}
+        for _ in range(5):
+            assert sensor.native_value == expected
+            assert sensor._last_valid_value == (
+                original if expected is None else expected
+            )
+
+
+def test_counter_recovery_discards_a_pending_drop(mock_coordinator):
+    key = "cumulative_energy"
+    sensor = FusionSolarSensor(
+        mock_coordinator,
+        "INV_1",
+        "SUN2000",
+        key,
+        resolve_inverter_desc(key),
+        mock_coordinator.data["INV_1"],
+    )
+    assert sensor.native_value == 10500.0
+    for value, expected in [(0, None), (10501, 10501), (0, None), (0, None), (0, 0)]:
+        mock_coordinator.data = {"INV_1": {"values": {key: value}}}
+        assert sensor.native_value == expected
+        assert sensor.native_value == expected
