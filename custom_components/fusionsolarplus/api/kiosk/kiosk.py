@@ -8,6 +8,7 @@ back to the legacy ``getRealTimeKpi`` POST endpoint.
 import html
 import json
 import logging
+import math
 import re
 from typing import Any
 from urllib.parse import urlparse
@@ -63,11 +64,12 @@ def parse_kiosk_url(url: str) -> tuple[str, str]:
 
 def _safe_float(val: Any) -> float | None:
     """Convert value to float safely, returning None for empty or invalid data."""
-    if val in (None, "", "-", "--", "N/A", "n/a"):
+    if isinstance(val, bool) or val in (None, "", "-", "--", "N/A", "n/a"):
         return None
     try:
-        return float(val)
-    except (TypeError, ValueError):
+        value = float(val)
+        return value if math.isfinite(value) else None
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -96,7 +98,6 @@ class FusionSolarKiosk:
         url_file = f"{self.host}/rest/pvms/web/kiosk/v1/station-kiosk-file"
         params = {"kk": self.kiosk_id}
 
-        raw_resp = None
         try:
             async with self._session.get(
                 url_file,
@@ -104,46 +105,38 @@ class FusionSolarKiosk:
                 headers=headers,
                 timeout=aiohttp.ClientTimeout(total=20),
             ) as response:
-                if response.status == 200:
-                    raw_resp = await response.json(content_type=None)
-                elif response.status != 404:
-                    _LOGGER.warning(
-                        "Kiosk station-kiosk-file returned HTTP %s for %s",
-                        response.status,
-                        self.kiosk_id,
-                    )
+                return await self._read_response(response)
+        except (aiohttp.ClientError, TimeoutError, FusionSolarKioskException):
+            _LOGGER.debug("Kiosk file unavailable, trying legacy endpoint")
+
+        try:
+            async with self._session.post(
+                f"{self.host}/kiosk/getRealTimeKpi",
+                json=params,
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=20),
+            ) as response:
+                return await self._read_response(response)
         except (aiohttp.ClientError, TimeoutError) as err:
-            _LOGGER.debug(
-                "Primary station-kiosk-file endpoint failed (%s), trying fallback", err
-            )
-
-        # Fallback to legacy getRealTimeKpi endpoint if station-kiosk-file didn't succeed
-        if not raw_resp or not raw_resp.get("success"):
-            url_legacy = f"{self.host}/kiosk/getRealTimeKpi"
-            try:
-                async with self._session.post(
-                    url_legacy,
-                    json={"kk": self.kiosk_id},
-                    headers=headers,
-                    timeout=aiohttp.ClientTimeout(total=20),
-                ) as response:
-                    if response.status == 200:
-                        raw_resp = await response.json(content_type=None)
-            except (aiohttp.ClientError, TimeoutError) as err:
-                raise FusionSolarKioskConnectionError(
-                    f"Failed to connect to FusionSolar Kiosk endpoint: {err}"
-                ) from err
-
-        if not raw_resp:
             raise FusionSolarKioskConnectionError(
-                "No response received from FusionSolar Kiosk endpoint"
+                "Failed to connect to FusionSolar Kiosk endpoint"
+            ) from err
+
+    async def _read_response(self, response: aiohttp.ClientResponse) -> dict[str, Any]:
+        """Validate the envelope and KPI payload before accepting either endpoint."""
+        if response.status != 200:
+            raise FusionSolarKioskConnectionError(
+                f"Kiosk endpoint returned HTTP {response.status}"
             )
+        try:
+            raw_resp = await response.json(content_type=None)
+        except (ValueError, LookupError) as err:
+            raise FusionSolarKioskException("Invalid Kiosk JSON response") from err
+        if not isinstance(raw_resp, dict):
+            raise FusionSolarKioskException("Expected a Kiosk response object")
 
         if not raw_resp.get("success") and raw_resp.get("failCode") != 0:
-            error_data = raw_resp.get("data")
-            raise FusionSolarKioskAuthError(
-                f"Kiosk endpoint returned error: {error_data}"
-            )
+            raise FusionSolarKioskAuthError("Kiosk endpoint rejected the request")
 
         raw_data = raw_resp.get("data")
         if not raw_data:
@@ -164,39 +157,36 @@ class FusionSolarKiosk:
                 f"Unexpected Kiosk data type: {type(raw_data)}"
             )
 
-        # Extract plant name if present in the response
-        self.plant_name = (
-            data_dict.get("stationName")
-            or data_dict.get("plantName")
-            or data_dict.get("stationOverview", {}).get("stationName")
-        )
+        if not isinstance(data_dict, dict) or not isinstance(
+            data_dict.get("realKpi"), dict
+        ):
+            raise FusionSolarKioskException("Missing Kiosk KPI data")
+        real_kpi = data_dict["realKpi"]
 
-        real_kpi = data_dict.get("realKpi") or {}
-
-        def _first_present(*keys: str) -> Any:
-            """Return the first non-None value from ``real_kpi`` among ``keys``."""
+        def _reading(*keys: str) -> float | None:
+            """Return the first valid number from ``real_kpi`` among ``keys``."""
             for k in keys:
-                if k in real_kpi and real_kpi[k] is not None:
-                    return real_kpi[k]
+                if (value := _safe_float(real_kpi.get(k))) is not None:
+                    return value
             return None
 
         # Values dictionary mapping directly to PlantEntityDescription keys
         values = {
-            "realTimePower": _safe_float(
-                _first_present("realTimePower", "curPower", "power")
-            ),
-            "dailyEnergy": _safe_float(
-                _first_present("dailyEnergy", "dailyCapacity", "dayEnergy")
-            ),
-            "monthEnergy": _safe_float(
-                _first_present("monthEnergy", "monthCapacity", "monthlyEnergy")
-            ),
-            "yearEnergy": _safe_float(
-                _first_present("yearEnergy", "yearCapacity", "yearlyEnergy")
-            ),
-            "cumulativeEnergy": _safe_float(
-                _first_present("cumulativeEnergy", "totalEnergy", "cumulativeCapacity")
+            "realTimePower": _reading("realTimePower", "curPower", "power"),
+            "dailyEnergy": _reading("dailyEnergy", "dailyCapacity", "dayEnergy"),
+            "monthEnergy": _reading("monthEnergy", "monthCapacity", "monthlyEnergy"),
+            "yearEnergy": _reading("yearEnergy", "yearCapacity", "yearlyEnergy"),
+            "cumulativeEnergy": _reading(
+                "cumulativeEnergy", "totalEnergy", "cumulativeCapacity"
             ),
         }
 
+        if all(value is None for value in values.values()):
+            raise FusionSolarKioskException("No usable Kiosk readings")
+        overview = data_dict.get("stationOverview")
+        self.plant_name = (
+            data_dict.get("stationName")
+            or data_dict.get("plantName")
+            or (overview.get("stationName") if isinstance(overview, dict) else None)
+        )
         return values
