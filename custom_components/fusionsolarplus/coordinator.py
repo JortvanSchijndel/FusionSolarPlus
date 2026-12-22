@@ -231,34 +231,31 @@ class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         prev_status = state["last_status"]
         curr_status = values.get("inverter_status")
-        api_startup = values.get("inverter_startup_time")
-        api_shutdown = values.get("inverter_shutdown_time")
-        now = dt_util.now()
+        transition = None
+        if prev_status is not None and curr_status is not None:
+            shutdown = self._is_inverter_shutdown(curr_status)
+            if shutdown != self._is_inverter_shutdown(prev_status):
+                transition = "shutdown_time" if shutdown else "startup_time"
 
-        if isinstance(api_startup, datetime.datetime):
-            state["startup_time"] = api_startup
-        elif (
-            prev_status is not None
-            and self._is_inverter_shutdown(prev_status)
-            and curr_status is not None
-            and not self._is_inverter_shutdown(curr_status)
-        ):
-            state["startup_time"] = now
-
-        if (
-            prev_status is not None
-            and not self._is_inverter_shutdown(prev_status)
-            and self._is_inverter_shutdown(curr_status)
-        ):
-            if (
-                isinstance(api_shutdown, datetime.datetime)
-                and api_shutdown != state["shutdown_time"]
+        for field in ("startup_time", "shutdown_time"):
+            reported = values.get(f"inverter_{field}")
+            # An estimated time is when we noticed the change. The device
+            # may report the actual time a poll later, slightly earlier.
+            estimate_key = f"{field}_estimated"
+            previous = (
+                state.get(f"{field}_previous")
+                if state.get(estimate_key)
+                else state[field]
+            )
+            if isinstance(reported, datetime.datetime) and (
+                previous is None or reported > previous
             ):
-                state["shutdown_time"] = api_shutdown
-            else:
-                state["shutdown_time"] = now
-        elif isinstance(api_shutdown, datetime.datetime):
-            state["shutdown_time"] = api_shutdown
+                state[field] = reported
+                state[estimate_key] = False
+            elif transition == field:
+                state[f"{field}_previous"] = previous
+                state[field] = dt_util.now()
+                state[estimate_key] = True
 
         if curr_status is not None:
             state["last_status"] = curr_status
