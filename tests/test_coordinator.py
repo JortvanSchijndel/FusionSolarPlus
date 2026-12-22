@@ -547,3 +547,57 @@ class TestCoordinatorFetchesAndDispatch:
         vals2 = {"inverter_status": "Shutdown", "inverter_shutdown_time": t_live}
         coordinator._update_inverter_lifecycle("INV_1", vals2)
         assert vals2["inverter_shutdown_time"] == t_live
+
+
+@pytest.mark.parametrize(
+    "field, before, after",
+    [
+        ("startup", "Shutdown", "Running"),
+        ("shutdown", "Running", "Shutdown"),
+    ],
+)
+def test_lagging_timestamp_does_not_undo_a_transition(
+    coordinator, field, before, after
+):
+    """Allow a delayed device time to refine an estimated transition once."""
+    import datetime
+
+    key = f"inverter_{field}_time"
+    now = datetime.datetime(2026, 12, 1, 8, tzinfo=datetime.UTC)
+    old = now - timedelta(days=1)
+
+    def update(status, timestamp):
+        values = {"inverter_status": status, key: timestamp}
+        coordinator._update_inverter_lifecycle("INV_1", values)
+        return values[key]
+
+    with patch(
+        "custom_components.fusionsolarplus.coordinator.dt_util.now", return_value=now
+    ):
+        assert update(before, old) == old
+        assert update(after, old) == now
+        assert update(after, old) == now
+        assert update(None, None) == now
+        actual = now - timedelta(seconds=35)
+        assert update(after, actual) == actual
+        assert update(after, old) == actual
+        assert update(after, None) == actual
+
+
+@pytest.mark.parametrize(
+    "field, before, after",
+    [
+        ("startup", "Shutdown", "Running"),
+        ("shutdown", "Running", "Shutdown"),
+    ],
+)
+def test_inverter_accepts_new_time_at_transition(coordinator, field, before, after):
+    import datetime
+
+    key = f"inverter_{field}_time"
+    device_time = datetime.datetime(2026, 12, 1, 8, tzinfo=datetime.UTC)
+    coordinator.seed_inverter_timestamp("INV_1", key, device_time - timedelta(days=1))
+    coordinator._update_inverter_lifecycle("INV_1", {"inverter_status": before})
+    values = {"inverter_status": after, key: device_time}
+    coordinator._update_inverter_lifecycle("INV_1", values)
+    assert values[key] == device_time
