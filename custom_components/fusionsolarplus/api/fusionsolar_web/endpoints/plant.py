@@ -166,6 +166,46 @@ async def get_devices_for_plant(client: Any, plant_id: str) -> list[dict]:
     return devices
 
 
+def _finite_power(raw: Any) -> float | None:
+    """Preserve zero but reject invalid samples before calculating net power."""
+    if isinstance(raw, bool):
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _battery_flow_power(battery: dict, links: list[dict]) -> float | None:
+    """Use the direction of active battery links to sign the node magnitude."""
+    value = _finite_power(battery.get("value"))
+    if value is None or value == 0:
+        return value
+
+    battery_id = battery.get("id")
+    if not battery_id:
+        return None
+
+    directions = set()
+    for link in links:
+        source, target = link.get("fromNode"), link.get("toNode")
+        if (
+            link.get("flowing") != "FORWARD"
+            or not source
+            or not target
+            or source == target
+        ):
+            continue
+        if source == battery_id:
+            directions.add(1)
+        elif target == battery_id:
+            directions.add(-1)
+    if len(directions) != 1:
+        return None
+    return directions.pop() * abs(value)
+
+
 def _grid_power(grid: dict, meter: dict, links: list[dict]) -> float | None:
     """Read signed kW from the meter link or, without a meter, the grid node."""
     grid_id = grid.get("id")
@@ -276,9 +316,9 @@ async def get_plant_data(client: Any, plant_id: str, plant_name: str) -> dict:
         data["flow_solar_power"] = node("neteco.pvms.devTypeLangKey.string").get(
             "value"
         )
-        data["flow_battery_power"] = node(
-            "neteco.pvms.devTypeLangKey.energy_store"
-        ).get("value")
+        data["flow_battery_power"] = _battery_flow_power(
+            node("neteco.pvms.devTypeLangKey.energy_store"), links
+        )
         data["flow_load_power"] = node("neteco.pvms.KPI.kpiView.electricalLoad").get(
             "value"
         )
@@ -289,7 +329,7 @@ async def get_plant_data(client: Any, plant_id: str, plant_name: str) -> dict:
         if grid_power is not None:
             data["flow_grid_power"] = grid_power
 
-    # Derive signed battery power
+    # Home Assistant expects positive discharge and negative charge (kW).
     measurement_times = energy.get("xAxis") or []
     charge_series = energy.get("chargePower") or []
     discharge_series = energy.get("dischargePower") or []
@@ -305,13 +345,11 @@ async def get_plant_data(client: Any, plant_id: str, plant_name: str) -> dict:
             break
 
     if last_common_index is not None:
-        try:
-            charge_val = float(charge_series[last_common_index])
-            discharge_val = float(discharge_series[last_common_index])
-            data["flow_battery_power"] = charge_val - discharge_val
-        except (TypeError, ValueError):
-            # Keep the energy-flow reading when the selected pair is invalid.
-            pass
+        charge = _finite_power(charge_series[last_common_index])
+        discharge = _finite_power(discharge_series[last_common_index])
+        # Each series is a magnitude. Keep the flow fallback for invalid pairs.
+        if charge is not None and discharge is not None and min(charge, discharge) >= 0:
+            data["flow_battery_power"] = discharge - charge
 
     has_meter = bool(energy.get("existMeter", False))
 
