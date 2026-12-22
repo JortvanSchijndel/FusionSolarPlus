@@ -330,26 +330,23 @@ async def get_plant_data(client: Any, plant_id: str, plant_name: str) -> dict:
             data["flow_grid_power"] = grid_power
 
     # Home Assistant expects positive discharge and negative charge (kW).
-    measurement_times = energy.get("xAxis") or []
-    charge_series = energy.get("chargePower") or []
-    discharge_series = energy.get("dischargePower") or []
-
-    last_common_index = None
-    for index in range(len(measurement_times) - 1, -1, -1):
-        charge_raw = charge_series[index] if index < len(charge_series) else "--"
-        discharge_raw = (
-            discharge_series[index] if index < len(discharge_series) else "--"
-        )
-        if charge_raw != "--" and discharge_raw != "--":
-            last_common_index = index
+    series = [energy.get(key) for key in ("xAxis", "chargePower", "dischargePower")]
+    if all(isinstance(items, list) for items in series):
+        times, charging, discharging = series
+        for index in reversed(range(min(len(times), len(charging), len(discharging)))):
+            if "--" in (charging[index], discharging[index]):
+                continue
+            charge = _finite_power(charging[index])
+            discharge = _finite_power(discharging[index])
+            # Both series are magnitudes. Only placeholders allow looking
+            # further back. An invalid pair keeps the flow fallback.
+            if (
+                charge is not None
+                and discharge is not None
+                and min(charge, discharge) >= 0
+            ):
+                data["flow_battery_power"] = discharge - charge
             break
-
-    if last_common_index is not None:
-        charge = _finite_power(charge_series[last_common_index])
-        discharge = _finite_power(discharge_series[last_common_index])
-        # Each series is a magnitude. Keep the flow fallback for invalid pairs.
-        if charge is not None and discharge is not None and min(charge, discharge) >= 0:
-            data["flow_battery_power"] = discharge - charge
 
     has_meter = bool(energy.get("existMeter", False))
 

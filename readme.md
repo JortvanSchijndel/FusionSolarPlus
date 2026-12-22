@@ -106,7 +106,7 @@ During setup (and later by clicking **Configure** on the integration entry), you
 | Self Consumption Ratio | Sensor | Complex | % |
 | Self Consumption Ratio (by PV production) | Sensor | Complex | % |
 | Flow Solar Power | Sensor | Simple | kW |
-| Flow Battery Power | Sensor | Simple | kW |
+| Energy Flow Battery Power | Sensor | Simple | kW |
 | Flow Load Power | Sensor | Simple | kW |
 | Flow Grid Power | Sensor | Simple | kW |
 | Daily Production Energy | Sensor | Complex | kWh |
