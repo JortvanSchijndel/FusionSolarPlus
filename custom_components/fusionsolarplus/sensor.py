@@ -152,6 +152,9 @@ class FusionSolarSensor(
 
         can_reset = getattr(description, "can_reset", False)
         self._filter = IncreasingValueFilter(can_reset=can_reset)
+        self._counter_values: dict[str, Any] | None = None
+        self._counter_sample: float | None = None
+        self._counter_result: float | None = None
         self._restored_timestamp: datetime.datetime | None = None
 
         object_id = f"fsp_{slugify(device_id)}_{slugify(description.name)}"
@@ -300,10 +303,17 @@ class FusionSolarSensor(
                 float_val = float(raw_val)
                 if float_val == 0:
                     float_val = 0.0
+                # Each successful poll supplies a fresh values mapping. Reading
+                # state more than once must not confirm a drop on its own.
+                if values is self._counter_values and float_val == self._counter_sample:
+                    return self._counter_result
                 filtered_val = self._filter.filter(
                     new_value=float_val,
                     current_date=dt_util.now().date(),
                 )
+                self._counter_values = values
+                self._counter_sample = float_val
+                self._counter_result = filtered_val
                 if filtered_val is None:
                     _LOGGER.debug(
                         "Value for %s (%s) blocked by check_increasing_value filter. "
