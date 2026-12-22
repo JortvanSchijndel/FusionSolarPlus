@@ -182,6 +182,78 @@ class TestPlantEndpoint:
         assert plants[0]["stationName"] == "Home Solar"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("size", "metadata"), [(0, {"total": 0}), (100, {"total": 100}), (1, {})]
+    )
+    async def test_single_station_page_needs_no_followup(self, size, metadata):
+        stations = [{"dn": f"NE={i}"} for i in range(size)]
+        client = MagicMock()
+        client.post = AsyncMock(
+            return_value={"success": True, "data": {"list": stations, **metadata}}
+        )
+        assert await get_station_list(client) == stations
+        client.post.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("total", [-1, True, 1.5, "unknown"])
+    async def test_invalid_station_count_raises(self, total):
+        client = MagicMock()
+        client.post = AsyncMock(
+            return_value={"success": True, "data": {"list": [], "total": total}}
+        )
+        with pytest.raises(FusionSolarException, match="Invalid station count"):
+            await get_station_list(client)
+
+    @pytest.mark.asyncio
+    async def test_station_pages_share_query_time_and_preserve_order(self):
+        stations = [{"dn": f"NE={i}"} for i in range(102)]
+        client = MagicMock()
+        client.post = AsyncMock(
+            side_effect=[
+                {"success": True, "data": {"list": stations[:100], "total": "102"}},
+                {"code": 0, "data": {"list": stations[99:], "total": 102}},
+            ]
+        )
+
+        assert await get_station_list(client) == stations
+        first, second = [call.kwargs["json"] for call in client.post.await_args_list]
+        assert first["curPage"] == 1
+        assert second == {**first, "curPage": 2}
+
+    @pytest.mark.asyncio
+    async def test_station_list_respects_smaller_server_page_size(self):
+        client = MagicMock()
+        client.post = AsyncMock(
+            side_effect=[
+                {"success": True, "data": {"list": [{"dn": "A"}], "total": 2}},
+                {"success": True, "data": {"list": [{"dn": "B"}]}},
+            ]
+        )
+        assert await get_station_list(client) == [{"dn": "A"}, {"dn": "B"}]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "last",
+        [
+            {"success": False},
+            {"success": True, "data": None},
+            {"success": True, "data": {"list": []}},
+            {"success": True, "data": {"list": [{"dn": "A"}]}},
+        ],
+    )
+    async def test_incomplete_station_list_does_not_hide_plants(self, last):
+        client = MagicMock()
+        client.post = AsyncMock(
+            side_effect=[
+                {"success": True, "data": {"list": [{"dn": "A"}], "total": 2}},
+                last,
+            ]
+        )
+        with pytest.raises(FusionSolarException):
+            await get_station_list(client)
+        assert client.post.await_count == 2
+
+    @pytest.mark.asyncio
     async def test_get_station_list_failure_raises(self):
         client = MagicMock()
         client.post = AsyncMock(return_value={"success": False, "code": -1})
