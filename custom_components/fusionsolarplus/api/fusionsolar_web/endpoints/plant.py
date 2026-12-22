@@ -21,25 +21,58 @@ _LOGGER = logging.getLogger(__name__)
 async def get_station_list(client: Any) -> list:
     """Return the list of plants (stations) accessible to the logged-in account."""
     query_time = round(time.time() * 1000)
-    data = await client.post(
-        "/rest/pvms/web/station/v1/station/station-list",
-        json={
-            "curPage": 1,
-            "pageSize": 100,
-            "gridConnectedTime": "",
-            "queryTime": query_time,
-            "timeZone": 2,
-            "sortId": "createTime",
-            "sortDir": "DESC",
-            "locale": "en_US",
-        },
-    )
+    page = 1
+    plants = []
+    seen_dns: set[str] = set()
+    total = None
+    while True:
+        response = await client.post(
+            "/rest/pvms/web/station/v1/station/station-list",
+            json={
+                "curPage": page,
+                "pageSize": 100,
+                "gridConnectedTime": "",
+                "queryTime": query_time,
+                "timeZone": 2,
+                "sortId": "createTime",
+                "sortDir": "DESC",
+                "locale": "en_US",
+            },
+        )
 
-    if not is_api_success(data):
-        _LOGGER.error("Failed to retrieve station list. Response: %s", data)
-        raise FusionSolarException(f"Failed to retrieve station list. Response: {data}")
+        if not is_api_success(response):
+            raise FusionSolarException(f"Failed to retrieve station list page {page}")
 
-    plants = data.get("data", {}).get("list", [])
+        data = response.get("data")
+        if not isinstance(data, dict) or not isinstance(data.get("list"), list):
+            raise FusionSolarException(f"Invalid station list page {page}")
+
+        # Some servers return fewer rows than requested. Use the first
+        # page's total, keeping the single-page behavior when it is absent.
+        if page == 1 and data.get("total") is not None:
+            count = data["total"]
+            if isinstance(count, str) and count.isdecimal():
+                count = int(count)
+            if type(count) is not int or count < 0:
+                raise FusionSolarException("Invalid station count")
+            total = count
+
+        before = len(plants)
+        for station in data["list"]:
+            dn = station.get("dn") if isinstance(station, dict) else None
+            if not isinstance(dn, str) or not dn:
+                raise FusionSolarException(f"Invalid station on page {page}")
+            if dn not in seen_dns:
+                seen_dns.add(dn)
+                plants.append(station)
+
+        if total is None or len(plants) >= total:
+            break
+        # Never loop on a repeated page or offer a partial list for migration.
+        if len(plants) == before:
+            raise FusionSolarException(f"Incomplete station list on page {page}")
+        page += 1
+
     _LOGGER.debug("Retrieved %s plants from station-list", len(plants))
     return plants
 
