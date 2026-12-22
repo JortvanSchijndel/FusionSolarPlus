@@ -6,18 +6,23 @@ plant/battery services such as ``fusionsolarplus.forced_charge_discharge``.
 """
 
 import logging
+from zoneinfo import ZoneInfo
 
 import voluptuous as vol
+from aiohttp import ClientError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
 from .api.fusionsolar_web.auth import FusionSolarAuth
 from .api.fusionsolar_web.endpoints.battery import forced_charge_discharge
+from .api.fusionsolar_web.endpoints.charger_history import get_charger_history
+from .api.fusionsolar_web.exceptions import FusionSolarException
 from .api.fusionsolar_web.http_client import FusionSolarHttpClient
 from .const import DOMAIN
 from .coordinator import FusionSolarCoordinator, FusionSolarKioskCoordinator
@@ -105,10 +110,58 @@ def _find_battery_target(
     return installer_candidates[0][0], installer_candidates[0][2]
 
 
+def _charger_target(
+    hass: HomeAssistant, device_id: str
+) -> tuple[FusionSolarCoordinator, str]:
+    """Resolve the selected HA device to one loaded charger and one connector."""
+    device = dr.async_get(hass).async_get(device_id)
+    matches = []
+    if device:
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            coord = getattr(entry, "runtime_data", None)
+            if entry.entry_id not in device.config_entries or not isinstance(
+                coord, FusionSolarCoordinator
+            ):
+                continue
+            for key, data in (coord.data or {}).items():
+                if (DOMAIN, key) in device.identifiers and data.get(
+                    "device_type"
+                ) == "car_charger":
+                    matches.append((coord, data.get("connector_dn")))
+    if len(matches) != 1 or not matches[0][1]:
+        raise ServiceValidationError(
+            "Select one loaded charger with a single identified connector."
+        )
+    return matches[0]
+
+
 def _register_services(hass: HomeAssistant) -> None:
     """Register integration services once."""
     if hass.services.has_service(DOMAIN, SERVICE_FORCED_CHARGE_DISCHARGE):
         return
+
+    async def handle_history(call: ServiceCall) -> dict:
+        """Return historical readings without writing to Recorder."""
+        coord, connector = _charger_target(hass, call.data["device_id"])
+        try:
+            return await get_charger_history(
+                coord.client,
+                connector,
+                call.data["date"],
+                ZoneInfo(hass.config.time_zone),
+            )
+        except (FusionSolarException, ClientError, TimeoutError) as err:
+            raise HomeAssistantError("Could not retrieve charger history.") from err
+
+    hass.services.async_register(
+        DOMAIN,
+        "get_charger_history",
+        handle_history,
+        schema=vol.Schema(
+            {vol.Required("device_id"): str, vol.Required("date"): cv.date}
+        ),
+        supports_response=SupportsResponse.ONLY,
+    )
 
     async def handle_forced_charge_discharge(call: ServiceCall) -> None:
         """Validate service parameters, resolve target battery, and dispatch command."""

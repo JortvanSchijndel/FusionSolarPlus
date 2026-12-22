@@ -200,8 +200,17 @@ async def get_car_charger_data(
     if esn:
         device_id = esn
 
+    # History requires the discovered elementDn. The numeric group ID can differ.
+    connector_dn = None
+    if dn_id_1 and dn_id_2 and dn_id_1 != dn_id_2 and len(tree_res["childList"]) == 1:
+        child = tree_res["childList"][0]
+        dn = child.get("elementDn")
+        if isinstance(dn, str) and dn.strip() and dn != device_dn:
+            connector_dn = dn
+
     return {
         "device_type": "car_charger",
+        "connector_dn": connector_dn,
         "device_name": device_name,
         "device_id": device_id,
         "values": values,

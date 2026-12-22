@@ -313,6 +313,40 @@ Each spread requires at least two packs and matching measurement timestamps for 
 
 ### Car Charger
 
+#### Read a day of charging history
+
+In **Developer Tools → Actions**, choose **FusionSolarPlus: Get charger history**,
+select a single-connector charger and choose a date. Use a portal account and
+set Home Assistant to the same time zone as the plant. In an automation, save
+the action response in a variable:
+
+```yaml
+- action: fusionsolarplus.get_charger_history
+  data:
+    device_id: "REPLACE_WITH_HOME_ASSISTANT_DEVICE_ID"
+    date: "2026-01-15"
+  response_variable: charging
+```
+
+The response contains the requested `date` and two lists of readings. Each
+reading has a `start` timestamp with UTC offset and a numeric `value`.
+
+| List | What the value means | Observed interval |
+| --- | --- | --- |
+| `charging.total_energy_kwh` | Lifetime energy delivered by the connector | Hourly |
+| `charging.output_power_kw` | Output power, including zero when idle | Five minutes |
+
+The portal can label an hour with its start time even when the counter
+already includes charging during that hour. Keep this in mind when comparing
+readings with session start and stop times. Missing samples are omitted.
+An empty list means no valid readings were returned for that series.
+
+This action makes two requests on demand using the existing session. It does
+not change live sensors or write statistics to Recorder. Availability and
+sampling intervals can vary by device and account.
+
+#### Live sensors
+
 In Complex mode, single-connector Wallboxes can report read-only charging settings.
 The integration requests these settings at most every five minutes for an unchanged
 device pair. Availability depends on firmware and account permissions. Configured
