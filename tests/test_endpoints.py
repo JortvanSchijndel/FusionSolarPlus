@@ -369,7 +369,7 @@ class TestPlantEndpoint:
         assert values["dailyIncome"] == 3.85
         assert values["dayPower"] == 15.4
         assert values["flow_grid_power"] == 1.2
-        assert values["flow_battery_power"] == 1.5
+        assert values["flow_battery_power"] == -1.5
         assert values["totalSelfUseEnergy"] == 8.2
         assert values["totalFeedInEnergy"] == 7.2
         assert values["lifetime_production_energy"] == 8742.77
@@ -458,7 +458,15 @@ class TestPlantEndpoint:
             ({"chargePower": None}, "2.5", 2.5),
             ({"dischargePower": None}, None, None),
             ({"xAxis": None}, "2.5", 2.5),
-            ({"chargePower": [0, "--"], "dischargePower": [3, "--"]}, "2.5", -3),
+            ({"chargePower": [0, "--"], "dischargePower": [3, "--"]}, "2.5", 3),
+            ({"chargePower": [0, 5], "dischargePower": [0, 0]}, "2.5", -5),
+            ({"chargePower": [0, 1], "dischargePower": [0, 3]}, "2.5", 2),
+            ({"chargePower": "12"}, "2.5", 2.5),
+            ({"dischargePower": 12}, "2.5", 2.5),
+            ({"chargePower": [4.1], "dischargePower": [0, 3]}, "2.5", -4.1),
+            ({"chargePower": [0, "nan"]}, "2.5", 2.5),
+            ({"chargePower": [0, True]}, "2.5", 2.5),
+            ({"dischargePower": [0, -1]}, "2.5", 2.5),
             ({"chargePower": [0, 0], "dischargePower": [3, 0]}, "2.5", 0),
         ],
     )
@@ -471,7 +479,14 @@ class TestPlantEndpoint:
         flow = load_fixture("plant_energy_flow.json")
         if flow_power is not None:
             flow["data"]["flow"]["nodes"].append(
-                {"name": "neteco.pvms.devTypeLangKey.energy_store", "value": flow_power}
+                {
+                    "name": "neteco.pvms.devTypeLangKey.energy_store",
+                    "id": "bat",
+                    "value": flow_power,
+                }
+            )
+            flow["data"]["flow"]["links"].append(
+                {"fromNode": "bat", "toNode": "inv_1", "flowing": "FORWARD"}
             )
         client = MagicMock()
         client.get = AsyncMock(
@@ -484,6 +499,57 @@ class TestPlantEndpoint:
 
         assert values["dayPower"] == 15.4
         assert values["flow_grid_power"] == 1.2
+        if expected is None:
+            assert "flow_battery_power" not in values
+        else:
+            assert values["flow_battery_power"] == expected
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("power", "directions", "expected"),
+        [
+            ("4.1", ["in"], -4.1),
+            ("4.1", ["out"], 4.1),
+            ("-4.1", ["in"], -4.1),
+            ("-4.1", ["out"], 4.1),
+            ("0", [], 0.0),
+            ("4.1", [], None),
+            ("4.1", ["in", "out"], None),
+            ("4.1", ["inactive"], None),
+            ("--", ["in"], None),
+            ("inf", ["out"], None),
+            (True, ["out"], None),
+        ],
+    )
+    async def test_battery_flow_direction(self, power, directions, expected):
+        """Use only the battery's own active links when balance data is absent."""
+        flow = load_fixture("plant_energy_flow.json")
+        graph = flow["data"]["flow"]
+        graph["nodes"].append(
+            {
+                "name": "neteco.pvms.devTypeLangKey.energy_store",
+                "id": "bat",
+                "value": power,
+            }
+        )
+        for direction in directions:
+            graph["links"].append(
+                {
+                    "fromNode": "bat" if direction == "out" else "inv_1",
+                    "toNode": "inv_1" if direction == "out" else "bat",
+                    "flowing": "NONE" if direction == "inactive" else "FORWARD",
+                }
+            )
+        energy = load_fixture("plant_energy_balance.json")
+        energy["data"]["xAxis"] = []
+        client = MagicMock()
+        client.get = AsyncMock(
+            side_effect=[load_fixture("plant_kpi.json"), energy, flow]
+            + [{"success": True, "data": {}}] * 4
+        )
+        values = (await get_plant_data(client, "NE=11111111", "Home"))["values"]
+        assert values["flow_grid_power"] == 1.2
+        assert values["totalConsumptionEnergy"] == 11.7
         if expected is None:
             assert "flow_battery_power" not in values
         else:

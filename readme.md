@@ -57,7 +57,23 @@ When configuring the energy dashboard you need to provide the following settings
 |                          | Return to Grid                   | Power Sensor | Positive Active Energy           |
 | **Home Battery Storage** | Energy going in to the battery   |   Battery    | Energy Charged Today             |
 |                          | Energy coming out of the battery |   Battery    | Energy Discharged Today          |
+|                          | Battery power                    | Plant        | Energy Flow Battery Power       |
 | **Solar Panels**         | Solar Production                 |   Inverter   | Daily Energy (for each inverter) |
+
+## Breaking change for Energy Flow Battery Power
+
+The plant's **Energy Flow Battery Power** sensor now follows the
+[Home Assistant battery power convention](https://www.home-assistant.io/docs/energy/battery/).
+Charging at 4.1 kW reads **−4.1 kW**. Discharging at 4.1 kW reads **+4.1 kW**.
+
+- Turn off **Invert** for this sensor in the Energy dashboard if you enabled it.
+- Remove any sign reversal in templates or cards. Review automations that use positive power to detect charging.
+- Check the direction during a known charging or discharging session.
+
+If the energy balance is unavailable, the integration uses the battery's flow direction.
+A nonzero reading with no clear direction is unknown. A measured zero stays zero.
+Daily energy totals (kWh) and separate battery, module and pack sensors are unchanged.
+
 # Entities
 
 During setup (and later by clicking **Configure** on the integration entry), you can choose between two **Entity Modes**:
@@ -90,7 +106,7 @@ During setup (and later by clicking **Configure** on the integration entry), you
 | Self Consumption Ratio | Sensor | Complex | % |
 | Self Consumption Ratio (by PV production) | Sensor | Complex | % |
 | Flow Solar Power | Sensor | Simple | kW |
-| Flow Battery Power | Sensor | Simple | kW |
+| Energy Flow Battery Power | Sensor | Simple | kW |
 | Flow Load Power | Sensor | Simple | kW |
 | Flow Grid Power | Sensor | Simple | kW |
 | Daily Production Energy | Sensor | Complex | kWh |
