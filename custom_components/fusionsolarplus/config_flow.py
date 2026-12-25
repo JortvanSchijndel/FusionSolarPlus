@@ -96,7 +96,15 @@ class FusionSolarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 await kiosk.async_get_data()
                 kiosk_id = kiosk.kiosk_id
                 plant_name = kiosk.plant_name or f"Kiosk Plant {kiosk_id[:8]}"
-
+            except FusionSolarKioskUrlError:
+                errors["base"] = "invalid_kiosk_url"
+            except FusionSolarKioskException as ex:
+                _LOGGER.error("FusionSolar Kiosk error: %s", ex)
+                errors["base"] = "cannot_connect"
+            except Exception:
+                _LOGGER.exception("Unexpected error during Kiosk setup")
+                errors["base"] = "unknown"
+            else:
                 await self.async_set_unique_id(f"kiosk_{kiosk_id}")
                 self._abort_if_unique_id_configured()
 
@@ -113,14 +121,6 @@ class FusionSolarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         ),
                     },
                 )
-            except FusionSolarKioskUrlError:
-                errors["base"] = "invalid_kiosk_url"
-            except FusionSolarKioskException as ex:
-                _LOGGER.error("FusionSolar Kiosk error: %s", ex)
-                errors["base"] = "cannot_connect"
-            except Exception:
-                _LOGGER.exception("Unexpected error during Kiosk setup")
-                errors["base"] = "unknown"
 
         schema = vol.Schema(
             {

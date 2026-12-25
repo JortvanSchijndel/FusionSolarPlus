@@ -80,6 +80,30 @@ class TestConfigFlowSteps:
             assert result2["data"]["kiosk_id"] == "TESTKEY123"
 
     @pytest.mark.asyncio
+    async def test_step_kiosk_duplicate(self, hass: HomeAssistant):
+        url = (
+            "https://region01eu5.fusionsolar.huawei.com/pvmswebsite/nologin/"
+            "assets/build/index.html#/kiosk?kk=TESTKEY123"
+        )
+        MockConfigEntry(
+            domain=DOMAIN,
+            unique_id="kiosk_TESTKEY123",
+            data={"login_type": "kiosk", "kiosk_url": url, "kiosk_id": "TESTKEY123"},
+        ).add_to_hass(hass)
+        flow = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "kiosk"}
+        )
+        with patch(
+            "custom_components.fusionsolarplus.config_flow.FusionSolarKiosk.async_get_data",
+            new_callable=AsyncMock,
+        ):
+            result = await hass.config_entries.flow.async_configure(
+                flow["flow_id"], user_input={"kiosk_url": url}
+            )
+        assert result["type"] == data_entry_flow.FlowResultType.ABORT
+        assert result["reason"] == "already_configured"
+
+    @pytest.mark.asyncio
     async def test_step_kiosk_invalid_url(self, hass: HomeAssistant):
         result = await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": "kiosk"}
