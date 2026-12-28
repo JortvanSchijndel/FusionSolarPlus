@@ -188,13 +188,40 @@ def logged_in(func):
             # reset the session
             self._session = requests.Session()
             self._configure_session()
+        elif func.__name__ != "keep_alive":
+            # The web application sends keep-alive requests periodically
+            # (around every 30 seconds). Without them the session token
+            # expires after roughly 30 minutes even though
+            # is-session-alive still reports the session as active, and
+            # data endpoints then redirect to the login page, which
+            # surfaces as a JSONDecodeError. Send a keep-alive at most
+            # once every four minutes to keep the token fresh.
+            now = time.monotonic()
+            if now - getattr(self, "_last_keep_alive", 0.0) > 240:
+                self._last_keep_alive = now
+                try:
+                    self.keep_alive()
+                except Exception:  # noqa: BLE001 - best effort only
+                    _LOGGER.debug("Periodic keep-alive failed", exc_info=True)
 
         try:
             result = func(self, *args, **kwargs)
         except json.JSONDecodeError:
-            # this may indicate that the login failed
-            _LOGGER.error("Login apparently failed. Received invalid response.")
-            raise FusionSolarException("Failed to reset session and login again.")
+            # A non-JSON response usually means the session token expired
+            # and the request was redirected to the login page. Force a
+            # fresh login and retry once before giving up.
+            _LOGGER.warning(
+                "Received invalid (non-JSON) response, forcing re-login and retrying once."
+            )
+            self._session = requests.Session()
+            self._configure_session()
+            try:
+                result = func(self, *args, **kwargs)
+            except json.JSONDecodeError:
+                _LOGGER.error("Login apparently failed. Received invalid response.")
+                raise FusionSolarException(
+                    "Failed to reset session and login again."
+                ) from None
 
         return result
 
