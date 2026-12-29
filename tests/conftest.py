@@ -15,6 +15,15 @@ try:
 except (ImportError, AttributeError):
     pass
 
+try:
+    import habluetooth.util as habluetooth_util
+
+    if not hasattr(habluetooth_util, "recover_adapter"):
+        habluetooth_util.recover_adapter = lambda *args, **kwargs: None
+except ImportError:
+    pass
+
+
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
