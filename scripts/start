@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+
+set -e
+
+cd "$(dirname "$0")/.."
+
+# Patch pytest-homeassistant-custom-component compatibility with newest HA versions
+patch_test_deps() {
+    python3 -c "
+import pathlib, sys
+for base in [pathlib.Path(sys.prefix), pathlib.Path.home() / '.local']:
+    for p in base.glob('**/pytest_homeassistant_custom_component*.dist-info/METADATA'):
+        lines = [l for l in p.read_text().splitlines() if not l.startswith('Requires-Dist: homeassistant (==')]
+        p.write_text('\n'.join(lines) + '\n')
+    for p in base.glob('**/pytest_homeassistant_custom_component/common.py'):
+        t = p.read_text()
+        if '_clear_logger_overwrites' in t:
+            t = t.replace('_clear_logger_overwrites,', '')
+            t = t.replace('_clear_logger_overwrites(hass)', '# _clear_logger_overwrites(hass)')
+            t = t.replace('_clear_logger_overwrites', 'lambda *a, **kw: None')
+            p.write_text(t)
+" 2>/dev/null || true
+}
+
+mode="${1:-}"
+
+# Interactive selection if no argument is passed
+if [[ -z "$mode" ]]; then
+    if [[ -t 0 ]]; then
+        HA_VERSION=$(python3 -m homeassistant --version 2>/dev/null || hass --version 2>/dev/null || echo "not installed")
+        echo "========================================"
+        echo "  Home Assistant Dev Runner"
+        echo "========================================"
+        echo "1) Latest release (stable)"
+        echo "2) Latest beta"
+        echo "3) Current installed version (${HA_VERSION})"
+        echo "4) Run all tests (pytest)"
+        echo "5) Pre-Release Check"
+        echo "========================================"
+        read -r -p "Select option [1-5, default 3]: " choice
+        case "$choice" in
+            1) mode="release" ;;
+            2) mode="beta" ;;
+            4) mode="test" ;;
+            5) mode="check" ;;
+            *) mode="current" ;;
+        esac
+    else
+        mode="current"
+    fi
+fi
+
+run_tests() {
+    echo "Running test suite with pytest..."
+    if ! python3 -c "import homeassistant, voluptuous, pytest_homeassistant_custom_component" 2>/dev/null; then
+        echo "Home Assistant or test harness missing. Installing from requirements.txt..."
+        python3 -m pip install --quiet -r requirements.txt
+        python3 -m pip install --quiet --no-deps pytest-homeassistant-custom-component
+    fi
+    patch_test_deps
+    python3 -c "
+import importlib.metadata, importlib.util, re, subprocess, sys
+
+required_pkgs = []
+try:
+    for req in importlib.metadata.requires('pytest-homeassistant-custom-component') or []:
+        name = re.split(r'[<>=!~;\s]', req.strip(), maxsplit=1)[0]
+        if name and name.lower() != 'homeassistant':
+            required_pkgs.append(req.split(';')[0].strip())
+except importlib.metadata.PackageNotFoundError:
+    pass
+
+# Also ensure core test plugins imported by pytest_homeassistant_custom_component are present
+explicit_checks = [
+    ('execnet', 'execnet'),
+    ('freezegun', 'freezegun'),
+    ('pytest_freezer', 'pytest-freezer'),
+    ('xdist', 'pytest-xdist'),
+    ('pytest_unordered', 'pytest-unordered'),
+    ('pytest_picked', 'pytest-picked'),
+    ('requests_mock', 'requests-mock'),
+    ('aioresponses', 'aioresponses'),
+    ('respx', 'respx'),
+    ('anyio', 'anyio'),
+]
+missing = [pkg for mod, pkg in explicit_checks if importlib.util.find_spec(mod) is None]
+
+# Check if any metadata requirements are missing
+for req in required_pkgs:
+    dist_name = re.split(r'[<>=!~;\s\[]', req, maxsplit=1)[0]
+    try:
+        importlib.metadata.distribution(dist_name)
+    except importlib.metadata.PackageNotFoundError:
+        if req not in missing and dist_name not in missing:
+            missing.append(req)
+
+if missing:
+    print('Installing missing test dependencies:', ', '.join(missing))
+    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--quiet', *missing])
+"
+    export PYTHONPATH="${PWD}:${PWD}/custom_components:${PYTHONPATH}"
+    python3 -c "
+try:
+    import httpx2
+    httpx2.alias_httpx()
+except Exception:
+    pass
+
+try:
+    import homeassistant.components.logger as ha_logger
+    if not hasattr(ha_logger, '_clear_logger_overwrites'):
+        ha_logger._clear_logger_overwrites = lambda *args, **kwargs: None
+except Exception:
+    pass
+
+import pytest, sys
+sys.exit(pytest.main(sys.argv[1:]))
+" tests/ -v
+}
+
+run_prerelease_check() {
+    echo "========================================"
+    echo "       🚀 PRE-RELEASE CHECKLIST"
+    echo "========================================"
+    
+    # 1. Version check
+    echo ""
+    echo "[Step 1/6] Check Version"
+    manifest_version=$(python3 -c "import json; print(json.load(open('custom_components/fusionsolarplus/manifest.json'))['version'])" 2>/dev/null || echo "Unknown")
+    echo "Current manifest.json version: ${manifest_version}"
+    read -r -p "Is the version in manifest.json updated for release? [Y/n] " ans
+    if [[ "$ans" =~ ^[Nn] ]]; then
+        echo "❌ Please update version in custom_components/fusionsolarplus/manifest.json first."
+        exit 1
+    fi
+    echo "✅ Version verified."
+
+    # 2. Entity check
+    echo ""
+    echo "[Step 2/6] Added/updated new entities in README"
+    read -r -p "Have you added/changed any new/changed entities to readme.md? [Y/n] " ans
+    if [[ "$ans" =~ ^[Nn] ]]; then
+        echo "❌ Please update entity list in readme.md."
+        exit 1
+    fi
+    echo "✅ Entity list verified."
+
+    # 3. Sponsors check
+    echo ""
+    echo "[Step 3/6] Sponsors in README"
+    read -r -p "Have you added any new sponsors to readme.md? [Y/n] " ans
+    if [[ "$ans" =~ ^[Nn] ]]; then
+        echo "❌ Please update sponsors in readme.md."
+        exit 1
+    fi
+    echo "✅ Sponsors verified."
+
+    # 4. Run tests
+    echo ""
+    echo "[Step 4/6] Run Tests"
+    read -r -p "Press [Enter] to run the test suite..."
+    run_tests
+    echo "✅ All tests passed."
+
+    # 5. Ruff Format
+    echo ""
+    echo "[Step 5/6] Code Formatting (Ruff)"
+    python3 -m ruff format custom_components/fusionsolarplus tests
+    echo "✅ Code formatted."
+
+    # 6. Ruff Check
+    echo ""
+    echo "[Step 6/6] Linting (Ruff)"
+    python3 -m ruff check custom_components/fusionsolarplus tests --fix
+    python3 -m ruff check custom_components/fusionsolarplus tests
+    echo "✅ Lint checks passed."
+
+    echo ""
+    echo "========================================"
+    echo "  🎉 Ready for Release!"
+    echo "========================================"
+    exit 0
+}
+
+case "$mode" in
+    test|tests)
+        run_tests
+        exit 0
+        ;;
+    check|prerelease|pre-release)
+        run_prerelease_check
+        exit 0
+        ;;
+    release)
+        patch_test_deps
+        echo "Updating to latest Home Assistant release..."
+        python3 -m pip install --upgrade homeassistant
+        ;;
+    beta|dev)
+        patch_test_deps
+        echo "Updating to latest Home Assistant beta channel..."
+        python3 -m pip install --upgrade --pre homeassistant
+        ;;
+    current)
+        echo "Using currently installed Home Assistant version:"
+        hass --version || true
+        ;;
+    *)
+        echo "Unknown option: $mode (use 'release', 'beta', 'current', 'test', or 'check')"
+        exit 1
+        ;;
+esac
+
+# Ensure Home Assistant is installed if running HA
+if ! command -v hass &>/dev/null; then
+    patch_test_deps
+    echo "Home Assistant ('hass') not found. Installing latest release..."
+    python3 -m pip install --upgrade homeassistant
+fi
+
+# Create config dir if not present
+if [[ ! -d "${PWD}/config" ]]; then
+    mkdir -p "${PWD}/config"
+    hass --config "${PWD}/config" --script ensure_config
+fi
+
+# Set the path to custom_components
+export PYTHONPATH="${PYTHONPATH}:${PWD}/custom_components"
+
+# Start Home Assistant
+echo "Starting Home Assistant on http://localhost:8123 ..."
+exec hass --config "${PWD}/config" --debug

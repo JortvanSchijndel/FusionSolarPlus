@@ -4,4 +4,70 @@ set -e
 
 cd "$(dirname "$0")/.."
 
-python3 -m pip install --requirement requirements.txt
+echo "Installing system dependencies..."
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+    ffmpeg \
+    libturbojpeg0-dev \
+    libpcap-dev \
+    curl
+
+echo "Installing go2rtc binary..."
+ARCH=$(uname -m)
+case "$ARCH" in
+    x86_64) GO2RTC_ARCH="amd64" ;;
+    aarch64) GO2RTC_ARCH="arm64" ;;
+    armv7l) GO2RTC_ARCH="arm" ;;
+    *) GO2RTC_ARCH="amd64" ;;
+esac
+sudo curl -sSL -f -o /bin/go2rtc "https://github.com/AlexxIT/go2rtc/releases/latest/download/go2rtc_linux_${GO2RTC_ARCH}" || true
+if [ -f /bin/go2rtc ]; then
+    sudo chmod +x /bin/go2rtc
+fi
+
+echo "Installing Python dependencies..."
+python3 -m pip install --upgrade pip
+python3 -m pip install --upgrade --requirement requirements.txt
+python3 -m pip install --no-deps pytest-homeassistant-custom-component
+
+# Patch pytest-homeassistant-custom-component metadata to unpin homeassistant
+# and patch removed internal HA functions for compatibility
+python3 -c "
+import pathlib, sys
+for base in [pathlib.Path(sys.prefix), pathlib.Path.home() / '.local']:
+    for p in base.glob('**/pytest_homeassistant_custom_component*.dist-info/METADATA'):
+        lines = [l for l in p.read_text().splitlines() if not l.startswith('Requires-Dist: homeassistant (==')]
+        p.write_text('\n'.join(lines) + '\n')
+    for p in base.glob('**/pytest_homeassistant_custom_component/common.py'):
+        t = p.read_text()
+        if '_clear_logger_overwrites' in t:
+            t = t.replace('_clear_logger_overwrites,', '')
+            t = t.replace('_clear_logger_overwrites(hass)', '# _clear_logger_overwrites(hass)')
+            t = t.replace('_clear_logger_overwrites', 'lambda *a, **kw: None')
+            p.write_text(t)
+" 2>/dev/null || true
+
+# Ensure httpx2 aliases httpx and logger shim is set before any plugins load
+SITE_PACKAGES=$(python3 -c "import site; print(site.getsitepackages()[0])" 2>/dev/null || echo "")
+if [ -n "$SITE_PACKAGES" ] && [ -d "$SITE_PACKAGES" ]; then
+    cat << 'EOF' > "$SITE_PACKAGES/sitecustomize.py"
+try:
+    import httpx2
+    httpx2.alias_httpx()
+except (ImportError, RuntimeError):
+    pass
+
+try:
+    import homeassistant.components.logger as ha_logger
+    if not hasattr(ha_logger, "_clear_logger_overwrites"):
+        ha_logger._clear_logger_overwrites = lambda *args, **kwargs: None
+except Exception:
+    pass
+EOF
+fi
+
+# Install git pre-commit hook to run pytest before each commit
+if [ -d .git/hooks ]; then
+    chmod +x scripts/pre-commit
+    ln -sf ../../scripts/pre-commit .git/hooks/pre-commit
+fi

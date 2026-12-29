@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "data": [
+    {
+      "signals": [
+        {"id": 10018, "name": "Active Power", "value": "5.123", "unit": "kW"},
+        {"id": 21029, "name": "Output Mode", "value": "L/N", "unit": ""},
+        {"id": 10008, "name": "Grid Voltage", "value": "230.5", "unit": "V"}
+      ]
+    }
+  ]
+}
+

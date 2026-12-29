@@ -1,0 +1,20 @@
+{
+  "success": true,
+  "data": [
+    {
+      "signals": [
+        {"id": 10018, "name": "Active Power", "value": "5.123", "unit": "kW"},
+        {"id": 10029, "name": "Cumulative Energy", "value": "10234.5", "unit": "kWh"},
+        {"id": 10032, "name": "Daily Energy", "value": "15.3", "unit": "kWh"},
+        {"id": 10021, "name": "Grid Frequency", "value": "50.01", "unit": "Hz"},
+        {"id": 10025, "name": "Inverter Status", "value": "Normal", "unit": ""},
+        {"id": 10008, "name": "Grid Voltage", "value": "230.5", "unit": "V"},
+        {"id": 10023, "name": "Internal Temperature", "value": "42.0", "unit": "°C"},
+        {"id": 10020, "name": "Power Factor", "value": "0.99", "unit": ""},
+        {"id": 10024, "name": "Insulation Resistance", "value": "1500.0", "unit": "kΩ"},
+        {"id": 21029, "name": "Output Mode", "value": "3P", "unit": ""}
+      ]
+    }
+  ]
+}
+

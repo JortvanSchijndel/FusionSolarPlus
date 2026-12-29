@@ -1,11 +1,10 @@
 .idea/
-
 .ai/
-
+.agents/
 .venv/
-
-.devcontainer/*
-!.devcontainer/devcontainer.sample.json
-
 config/
 *.pyc
+pytest.ini
+.ruff_cache/
+.pytest_cache/
+__pycache__/

@@ -1,0 +1,16 @@
+{
+  "success": true,
+  "data": [
+    {
+      "signals": [
+        {"id": 47000, "name": "Running Status", "value": "Running", "unit": ""},
+        {"id": 47081, "name": "SOC", "value": "78.5", "unit": "%"},
+        {"id": 47082, "name": "Charge/Discharge Power", "value": "2.4", "unit": "kW"},
+        {"id": 47083, "name": "Total Charge Energy", "value": "450.2", "unit": "kWh"},
+        {"id": 47084, "name": "Total Discharge Energy", "value": "430.1", "unit": "kWh"},
+        {"id": 47086, "name": "Rated Capacity", "value": "10.0", "unit": "kWh"}
+      ]
+    }
+  ]
+}
+

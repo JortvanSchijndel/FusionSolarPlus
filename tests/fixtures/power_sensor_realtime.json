@@ -1,0 +1,19 @@
+{
+  "success": true,
+  "data": [
+    {
+      "signals": [
+        {"id": 10001, "name": "Meter Status", "value": "Normal", "unit": ""},
+        {"id": 10004, "name": "Active Power", "value": "1.25", "unit": "kW"},
+        {"id": 10005, "name": "Reactive Power", "value": "0.15", "unit": "kvar"},
+        {"id": 10006, "name": "Power Factor", "value": "0.98", "unit": ""},
+        {"id": 10007, "name": "Grid Frequency", "value": "50.00", "unit": "Hz"},
+        {"id": 10008, "name": "Positive Active Energy", "value": "1520.4", "unit": "kWh"},
+        {"id": 10009, "name": "Negative Active Energy", "value": "890.2", "unit": "kWh"},
+        {"id": 10002, "name": "Phase A Voltage", "value": "231.2", "unit": "V"},
+        {"id": 10003, "name": "Phase A Current", "value": "5.41", "unit": "A"}
+      ]
+    }
+  ]
+}
+
