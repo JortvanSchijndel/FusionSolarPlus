@@ -1,9 +1,12 @@
 {
   "domain": "fusionsolarplus",
   "name": "FusionSolarPlus",
-  "version": "3.0.0-dev3",
-  "documentation": "https://github.com/jortvanschijndel/fusionsolarplus",
   "codeowners": ["@JortvanSchijndel"],
+  "config_flow": true,
+  "documentation": "https://github.com/JortvanSchijndel/FusionSolarPlus",
+  "integration_type": "hub",
   "iot_class": "cloud_polling",
-  "config_flow": true
+  "issue_tracker": "https://github.com/JortvanSchijndel/FusionSolarPlus/issues",
+  "requirements": ["gradio_client>=1.0"],
+  "version": "3.0.0"
 }
