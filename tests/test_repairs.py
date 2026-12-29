@@ -9,6 +9,9 @@ from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.fusionsolarplus import async_setup_entry
+from custom_components.fusionsolarplus.api.fusionsolar_web.endpoints.inverter import (
+    get_inverter_data,
+)
 from custom_components.fusionsolarplus.api.fusionsolar_web.exceptions import (
     AuthenticationException,
 )
@@ -398,3 +401,49 @@ def test_battery_mapping_prefers_a_reported_legacy_key(signal, fallback):
         "sensor",
         f"NE=3_{fallback}",
     )
+
+
+@pytest.mark.asyncio
+async def test_optimizer_migration_translates_name_to_number(hass: HomeAssistant):
+    """v2 used optName and v3 uses optNumber, so migration must translate them."""
+    client = AsyncMock()
+    client.get.side_effect = lambda url, **_: (
+        {
+            "success": True,
+            "data": [
+                {"optName": "Optimizer-1", "optNumber": "1-1-2", "outputPower": "320"},
+                {"optName": "Optimizer-2", "optNumber": "1-1-1", "outputPower": "310"},
+                {"optNumber": "1-1-3", "outputPower": "300"},
+            ],
+        }
+        if url.endswith("/optimizer-info")
+        else {"success": True, "data": {}}
+    )
+    data = await get_inverter_data(client, "NE=2", "Inverter", "NE=2")
+
+    old = _make_v2_entry("old_inv", "Inverter", "NE=2", "Inverter")
+    new = MockConfigEntry(domain=DOMAIN, entry_id="new_plant", data={})
+    old.add_to_hass(hass)
+    new.add_to_hass(hass)
+    registry = er.async_get(hass)
+    expected = {}
+    for v2_name, v3_key in (
+        ("Optimizer-1", "opt_1_1_2_power"),
+        ("Optimizer-2", "opt_1_1_1_power"),
+        ("1-1-3", "opt_1_1_3_power"),
+    ):
+        entity = registry.async_get_or_create(
+            "sensor", DOMAIN, f"NE=2_{v2_name}_outputPower", config_entry=old
+        )
+        assert v3_key in data["values"]
+        expected[f"NE=2_{v3_key}"] = entity.entity_id
+
+    stats = migrate_entity_registry_for_entries(
+        hass, [old], new, {}, True, device_data={"NE=2": data}
+    )
+
+    assert stats == {"migrated": 3, "skipped_unmapped": 0, "skipped_conflict": 0}
+    assert {
+        entity.unique_id: entity.entity_id
+        for entity in er.async_entries_for_config_entry(registry, new.entry_id)
+    } == expected

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -300,6 +300,7 @@ def map_v2_unique_id_to_v3(
     original_name: str | None = None,
     *,
     reported_keys: Collection[str] = (),
+    optimizer_keys: Mapping[str, str] | None = None,
 ) -> tuple[str, str] | None:
     """Map a v2 entity unique_id to (v3_platform, v3_unique_id), or None if unmapped."""
     prefix = f"{device_id}_"
@@ -324,7 +325,10 @@ def map_v2_unique_id_to_v3(
             opt_name, metric_key = suffix.rsplit("_", 1)
             sem_key = _OPTIMIZER_METRIC_MAP.get(metric_key)
             if sem_key:
-                safe_name = re.sub(r"[^a-zA-Z0-9]+", "_", opt_name).strip("_").lower()
+                # v2 used optName, v3 uses optNumber. They can differ.
+                safe_name = (optimizer_keys or {}).get(opt_name) or re.sub(
+                    r"[^a-zA-Z0-9]+", "_", opt_name
+                ).strip("_").lower()
                 return ("sensor", f"{device_id}_opt_{safe_name}_{sem_key}")
         return None
 
@@ -394,7 +398,8 @@ def migrate_entity_registry_for_entries(
         if not device_type or not device_id:
             continue
 
-        values = (device_data or {}).get(device_id, {}).get("values", {})
+        current_data = (device_data or {}).get(device_id, {})
+        values = current_data.get("values", {})
         reg_entries = er.async_entries_for_config_entry(ent_reg, old_entry.entry_id)
         for old_ent in reg_entries:
             mapped = map_v2_unique_id_to_v3(
@@ -403,6 +408,7 @@ def migrate_entity_registry_for_entries(
                 old_ent.unique_id,
                 original_name=old_ent.original_name,
                 reported_keys=values,
+                optimizer_keys=current_data.get("optimizer_keys"),
             )
             if not mapped:
                 stats["skipped_unmapped"] += 1
