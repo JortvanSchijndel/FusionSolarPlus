@@ -4,7 +4,7 @@
 .venv/
 config/
 *.pyc
-pytest.ini
+
 .ruff_cache/
 .pytest_cache/
 __pycache__/
