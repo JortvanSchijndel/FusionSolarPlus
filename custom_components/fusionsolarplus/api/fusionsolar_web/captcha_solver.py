@@ -35,10 +35,10 @@ class FusionSolarCaptchaSolver:
             tmp_path = tmp.name
 
         try:
-            # Try multiple endpoints
+            # Try multiple endpoints, the currently running one first
             endpoints = [
+                ("Nischay103/captcha_recognition", "/predict", "input", {}),
                 ("eoeooe/starrednt4", "/recognize_captcha", "input", {}),
-                ("Nischay103/captcha_recognition", "/predict", "img", {}),
                 (
                     "NeerajCodz/image-captcha-solver",
                     "/predict",
@@ -47,6 +47,7 @@ class FusionSolarCaptchaSolver:
                 ),
             ]
 
+            errors = []
             for name, api_name, input_key, extra_params in endpoints:
                 try:
                     _LOGGER.debug("Trying captcha endpoint: %s", name)
@@ -58,9 +59,12 @@ class FusionSolarCaptchaSolver:
                     _LOGGER.debug("Captcha solved by %s: %s", name, result)
                     return str(result).strip().upper()
                 except Exception as e:  # noqa: BLE001
-                    _LOGGER.debug("Captcha client %s failed: %s", name, e)
+                    _LOGGER.warning("Captcha endpoint %s failed: %s", name, e)
+                    errors.append(f"{name}: {e}")
 
-            raise FusionSolarException("All captcha solving endpoints failed")
+            raise FusionSolarException(
+                f"All captcha solving endpoints failed ({'; '.join(errors)})"
+            )
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
