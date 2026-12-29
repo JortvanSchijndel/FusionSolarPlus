@@ -340,6 +340,8 @@ async def get_inverter_data(
                         values[f"pv{n}_power"] = None
 
     # Optimizer Info
+    # v2 named optimizers by optName, so migration needs its v3 key.
+    optimizer_keys: dict[str, str] = {}
     url_opt = "/rest/pvms/web/station/v1/layout/optimizer-info"
     opt_params = {"inverterDn": device_dn, "_": round(time.time() * 1000)}
     opt_data = await client.get(url_opt, params=opt_params)
@@ -356,6 +358,8 @@ async def get_inverter_data(
 
             # Safely create a key out of the optName, e.g. "1-1-1" -> "1_1_1"
             safe_name = slugify(opt_name)
+            if v2_name := opt.get("optName"):
+                optimizer_keys.setdefault(str(v2_name), safe_name)
 
             # Map standard fields
             mapping = {
@@ -390,5 +394,6 @@ async def get_inverter_data(
         "device_id": device_id,
         "device_dn": device_dn,
         "config_ranges": config_ranges,
+        "optimizer_keys": optimizer_keys,
         "values": values,
     }
