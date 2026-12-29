@@ -2,8 +2,6 @@
 
 ## ⚠️ Breaking Change
 
-**Energy Flow Battery Power** on the plant now reports negative kW when charging and positive kW when discharging. Daily energy totals are unchanged.
-
 ## 🔥 New Features
 - **XXX:** xxx
 
@@ -15,7 +13,7 @@
 - XXX.
 
 ## ✏️ How to Update
-After updating, turn off **Invert** for this plant sensor in the Energy dashboard, remove manual sign reversals and check automations that use the old sign. See the [migration guide](https://github.com/JortvanSchijndel/FusionSolarPlus/blob/dev/readme.md#breaking-change-for-energy-flow-battery-power).
+Just update your integration via HACS. No additional configuration required!
 
 # ❤️ Sponsors
 Special thanks to my sponsors!<br>
