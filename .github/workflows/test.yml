@@ -43,6 +43,7 @@ jobs:
                       t = t.replace('_clear_logger_overwrites', 'lambda *a, **kw: None')
                       p.write_text(t)
           "
+          python3 -m pip install pytest-homeassistant-custom-component
 
       - name: Run pytest
         env:
