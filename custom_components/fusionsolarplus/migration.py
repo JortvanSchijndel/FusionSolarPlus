@@ -318,7 +318,9 @@ def map_v2_unique_id_to_v3(
             pv_key = _map_pv_signal_id(suffix[3:])
             return ("sensor", f"{device_id}_{pv_key}") if pv_key else None
         if suffix.isdigit():
-            key = _INVERTER_EXTRA_SIGNAL_MAP.get(int(suffix))
+            key = _INVERTER_EXTRA_SIGNAL_MAP.get(int(suffix)) or _map_pv_signal_id(
+                suffix
+            )
             return ("sensor", f"{device_id}_{key}") if key else None
         # Optimizer format: {optimizer_name}_{metric_key}
         if "_" in suffix:

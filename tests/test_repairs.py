@@ -89,6 +89,11 @@ def test_group_v2_entries_by_account():
             None,
             ("sensor", "NE=2_internal_temperature"),
         ),
+        ("Inverter", "NE=2", "NE=2_11001", None, ("sensor", "NE=2_pv1_voltage")),
+        ("Inverter", "NE=2", "NE=2_11003", None, ("sensor", "NE=2_pv1_power")),
+        ("Inverter", "NE=2", "NE=2_11005", None, ("sensor", "NE=2_pv2_current")),
+        ("Inverter", "NE=2", "NE=2_11060", None, ("sensor", "NE=2_pv20_power")),
+        ("Inverter", "NE=2", "NE=2_11061", None, None),
         ("Inverter", "NE=2", "NE=2_pv_11001", None, ("sensor", "NE=2_pv1_voltage")),
         ("Inverter", "NE=2", "NE=2_pv_11005", None, ("sensor", "NE=2_pv2_current")),
         (
