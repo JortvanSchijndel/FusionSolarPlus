@@ -8,5 +8,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/JortvanSchijndel/FusionSolarPlus/issues",
   "requirements": ["gradio_client>=1.0"],
-  "version": "3.0.0"
+  "version": "3.0.1"
 }
