@@ -313,7 +313,6 @@ class FusionSolarSensor(
                 )
                 self._counter_values = values
                 self._counter_sample = float_val
-                self._counter_result = filtered_val
                 if filtered_val is None:
                     _LOGGER.debug(
                         "Value for %s (%s) blocked by check_increasing_value filter. "
@@ -324,9 +323,11 @@ class FusionSolarSensor(
                         self._last_valid_value,
                         getattr(self.entity_description, "can_reset", False),
                     )
-                    return None
+                    # Hold the last valid value while the drop awaits confirmation.
+                    filtered_val = self._last_valid_value
 
-                return 0.0 if filtered_val == 0 else filtered_val
+                self._counter_result = 0.0 if filtered_val == 0 else filtered_val
+                return self._counter_result
             except (TypeError, ValueError):
                 return None
 

@@ -135,13 +135,13 @@ class TestSensorNativeValueAndFiltering:
         assert sensor.native_value == 10505.0
         assert sensor._last_valid_value == 10505.0
 
-        # Fake drop (e.g. glitch to 0.0 or 15.0) -> BLOCKED
+        # Fake drop (e.g. glitch to 0.0 or 15.0) -> BLOCKED, last valid value is held
         mock_coordinator.data["INV_1"]["values"]["cumulative_energy"] = 0.0
-        assert sensor.native_value is None
+        assert sensor.native_value == 10505.0
         assert sensor._last_valid_value == 10505.0  # Preserved!
 
         mock_coordinator.data["INV_1"]["values"]["cumulative_energy"] = 15.0
-        assert sensor.native_value is None
+        assert sensor.native_value == 10505.0
         assert sensor._last_valid_value == 10505.0  # Preserved!
 
         # Recovery to real value
@@ -166,9 +166,9 @@ class TestSensorNativeValueAndFiltering:
         assert sensor.native_value == 12.3
         assert sensor._last_valid_value == 12.3
 
-        # Drop to 5.0 (60% drop, above 1.0 threshold) -> BLOCKED
+        # Drop to 5.0 (60% drop, above 1.0 threshold) -> BLOCKED, last valid value is held
         mock_coordinator.data["INV_1"]["values"]["daily_energy"] = 5.0
-        assert sensor.native_value is None
+        assert sensor.native_value == 12.3
         assert sensor._last_valid_value == 12.3
 
         # Midnight reset to 0.0 (near-zero <= 1.0) -> ALLOWED
@@ -421,14 +421,12 @@ def test_confirmation_counts_polls_not_property_reads(mock_coordinator, key):
         mock_coordinator.data["INV_1"],
     )
     original = sensor.native_value
-    for expected in (None, None, 3.0):
+    for expected in (original, original, 3.0):
         device = mock_coordinator.data["INV_1"]
         mock_coordinator.data = {"INV_1": {**device, "values": {key: 3.0}}}
         for _ in range(5):
             assert sensor.native_value == expected
-            assert sensor._last_valid_value == (
-                original if expected is None else expected
-            )
+            assert sensor._last_valid_value == expected
 
 
 def test_counter_recovery_discards_a_pending_drop(mock_coordinator):
@@ -442,7 +440,41 @@ def test_counter_recovery_discards_a_pending_drop(mock_coordinator):
         mock_coordinator.data["INV_1"],
     )
     assert sensor.native_value == 10500.0
-    for value, expected in [(0, None), (10501, 10501), (0, None), (0, None), (0, 0)]:
+    for value, expected in [
+        (0, 10500),
+        (10501, 10501),
+        (0, 10501),
+        (0, 10501),
+        (0, 0),
+    ]:
         mock_coordinator.data = {"INV_1": {"values": {key: value}}}
         assert sensor.native_value == expected
         assert sensor.native_value == expected
+
+
+@pytest.mark.parametrize(
+    ("readings", "expected"),
+    [
+        pytest.param([6.10, 6.09, 6.09, 6.09], [6.10, 6.10, 6.10, 6.09], id="tiny-dip"),
+        pytest.param([40.0, 32.0, 32.0, 32.0], [40.0, 40.0, 40.0, 32.0], id="20%-drop"),
+        pytest.param([22.39, 21.24, 0.0], [22.39, 22.39, 0.0], id="midnight-reset"),
+    ],
+)
+def test_resettable_counter_holds_last_value_during_drop(
+    mock_coordinator, readings, expected
+):
+    """A drop awaiting confirmation keeps the last valid value, never unknown."""
+    key = "daily_energy"
+    sensor = FusionSolarSensor(
+        mock_coordinator,
+        "INV_1",
+        "SUN2000",
+        key,
+        resolve_inverter_desc(key),
+        mock_coordinator.data["INV_1"],
+    )
+    results = []
+    for value in readings:
+        mock_coordinator.data = {"INV_1": {"values": {key: value}}}
+        results.append(sensor.native_value)
+    assert results == expected
