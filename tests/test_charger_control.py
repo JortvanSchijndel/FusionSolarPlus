@@ -5,6 +5,7 @@ Request and reply shapes follow recordings of the FusionSolar app. IDs are made 
 
 import datetime as dt
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.core import callback
@@ -16,6 +17,10 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.fusionsolarplus.api.fusionsolar_web.endpoints import (
     charger_control as api,
+)
+from custom_components.fusionsolarplus.api.fusionsolar_web.endpoints.charger_statistics import (
+    ChargerStatistics,
+    summarize_records,
 )
 from custom_components.fusionsolarplus.api.fusionsolar_web.exceptions import (
     AuthenticationException,
@@ -55,6 +60,15 @@ WEEKLY = {
 }
 
 
+def record(start, stop, energy, mode):
+    return {
+        "startTime": str(start),
+        "stopTime": str(stop),
+        "totalPower": energy,
+        "chargeMode": mode,
+    }
+
+
 class Cloud:
     """The part of the portal the wallbox uses."""
 
@@ -80,6 +94,14 @@ class Cloud:
             {**WEEKLY, "maxChargePower": 9.0},
         ]
         self.lose_plans = 0
+        self.records = [
+            record(1798837816, 1798837840, 0.0, 2),  # cancelled ride
+            record(1798802313, 1798829769, 1.42, 1),
+            record(1798780836, 1798794042, 37.535, 2),
+            record(1798289100, 1798296180, 20.439, 0),  # December
+        ]
+        self.today = "39.003"
+        self.history_calls = 0
 
     async def request(self, method, path, **kw):
         body = kw.get("json") or {}
@@ -89,6 +111,16 @@ class Cloud:
             return {"data": {"mo": {"dnId": int(CHARGER)}}}
         if path.endswith("get-realtime-info"):
             return {CONNECTOR: [{"id": 10013, "value": "0"}]}
+        if path.endswith("smart-load-realtime"):
+            assert kw["params"] == {"deviceDn": "NE=1"}
+            data = {"todayElectricQuantity": self.today, "currentPower": "0.000"}
+            return {"code": 0, "description": "SUCCESS", "data": data}
+        if path.endswith("list-charge-record"):
+            self.history_calls += 1
+            assert body["timeZoneId"] == "Europe/Berlin"
+            first = (body["pageNo"] - 1) * body["pageSize"]
+            rows = self.records[first : first + body["pageSize"]]
+            return {"code": 0, "data": {"records": rows, "total": len(self.records)}}
         if self.control_down:
             raise AuthenticationException("HTTP error 401")
         if path.endswith("get-config-info"):
@@ -490,6 +522,39 @@ async def test_departure_time_is_local(hass, freezer, now, raw, ride, expected):
         values["next_trip_time"] = dt.datetime.fromisoformat(f"{ride}:00+00:00")
     localize_departure(values)
     assert values["departure_time"] == expected
+
+
+async def test_charged_energy(hass, cloud, freezer):
+    state = lambda n: hass.states.get(eid("sensor", n)).state
+    assert float(state("energy_charged_today")) == 39.003
+    assert float(state("energy_charged_this_month")) == pytest.approx(38.955)
+    # The newest real charge, not the ride that was cancelled.
+    assert float(state("last_charge_energy")) == 1.42
+    assert state("last_charge_mode") == "PV surplus"
+    assert state("last_charge_start") == "2027-01-01T11:18:33+00:00"
+    assert state("last_charge_end") == "2027-01-01T18:56:09+00:00"
+
+    await cloud.entry.runtime_data.async_refresh()
+    assert cloud.history_calls == 1  # cached
+
+    freezer.move_to("2027-01-02 08:00:00+00:00")
+    cloud.today = "0.0"
+    await cloud.entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert float(state("energy_charged_today")) == 0
+
+
+async def test_long_history_is_read_completely(hass):
+    cloud = Cloud()
+    cloud.records = [record(1798761600 + i, 1798761700 + i, 0.5, 0) for i in range(250)]
+    client = MagicMock(post=lambda path, **kw: cloud.request("POST", path, **kw))
+    now = dt.datetime(2027, 1, 20, tzinfo=dt.UTC)
+    rows = await ChargerStatistics._fetch_records(
+        client, CHARGER, now, ZoneInfo("Europe/Berlin")
+    )
+    assert len(rows) == 250
+    values = summarize_records(rows, now, ZoneInfo("Europe/Berlin"))
+    assert values["charged_this_month"] == 125
 
 
 NEW = {**ONCE, "startTime": "1798898400", "stopTime": "1798902000"}

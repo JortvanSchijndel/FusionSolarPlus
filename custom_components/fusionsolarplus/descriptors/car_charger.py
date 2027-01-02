@@ -23,6 +23,51 @@ class CarChargerEntityDescription(SensorEntityDescription):
 
 FIXED_DESCRIPTORS = (
     CarChargerEntityDescription(
+        key="charged_today",
+        name="Energy Charged Today",
+        icon="mdi:ev-station",
+        native_unit_of_measurement="kWh",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        can_reset=True,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    CarChargerEntityDescription(
+        key="charged_this_month",
+        name="Energy Charged This Month",
+        icon="mdi:calendar-month",
+        native_unit_of_measurement="kWh",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        can_reset=True,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    CarChargerEntityDescription(
+        key="last_charge_energy",
+        name="Last Charge Energy",
+        native_unit_of_measurement="kWh",
+        device_class=SensorDeviceClass.ENERGY,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    CarChargerEntityDescription(
+        key="last_charge_start",
+        name="Last Charge Start",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    CarChargerEntityDescription(
+        key="last_charge_end",
+        name="Last Charge End",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    CarChargerEntityDescription(
+        key="last_charge_mode",
+        name="Last Charge Mode",
+        icon="mdi:information-outline",
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    CarChargerEntityDescription(
         key="charge_status",
         name="Charge Status",
         icon="mdi:ev-station",

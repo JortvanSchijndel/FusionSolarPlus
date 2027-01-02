@@ -15,6 +15,7 @@ import logging
 import time
 from datetime import timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
@@ -30,6 +31,7 @@ from .api.fusionsolar_web.endpoints.backup_box import get_backup_box_data
 from .api.fusionsolar_web.endpoints.battery import get_battery_data
 from .api.fusionsolar_web.endpoints.car_charger import get_car_charger_data
 from .api.fusionsolar_web.endpoints.charger_settings import ChargerSettings
+from .api.fusionsolar_web.endpoints.charger_statistics import ChargerStatistics
 from .api.fusionsolar_web.endpoints.emma import get_emma_data
 from .api.fusionsolar_web.endpoints.inverter import get_inverter_data
 from .api.fusionsolar_web.endpoints.plant import get_devices_for_plant, get_plant_data
@@ -108,6 +110,7 @@ class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if get_entity_mode(config_entry) == ENTITY_MODE_COMPLEX
             else None
         )
+        self._charger_statistics = ChargerStatistics()
         self._inverter_lifecycle: dict[str, dict[str, Any]] = {}
 
         # Wallbox control: one command at a time, and the next ride inputs.
@@ -424,7 +427,17 @@ class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 settings=self._charger_settings,
                 control=True,
             )
-            localize_departure(device_data.setdefault("values", {}))
+            values = device_data.setdefault("values", {})
+            localize_departure(values)
+            if charger_id := device_data.get("charger_id"):
+                values.update(
+                    await self._charger_statistics.read(
+                        self.client,
+                        device_dn,
+                        charger_id,
+                        ZoneInfo(self.hass.config.time_zone),
+                    )
+                )
         elif any(
             t in device_type
             for t in ("meter", "power_sensor", "powersensor", "power sensor")
