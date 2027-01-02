@@ -24,6 +24,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
+from .charger_entities import async_setup_charger
 from .const import CURRENCY_MAP, DOMAIN
 from .coordinator import FusionSolarCoordinator
 from .descriptors import (
@@ -47,6 +48,8 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the sensor platform and listen for newly discovered entities."""
+    async_setup_charger(entry, async_add_entities, "sensor")
+
     coordinator: FusionSolarCoordinator = entry.runtime_data
     entity_reg = er.async_get(hass)
     entity_mode = get_entity_mode(entry)

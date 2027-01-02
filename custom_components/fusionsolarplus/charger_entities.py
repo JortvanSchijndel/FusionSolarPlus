@@ -9,13 +9,15 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
-from collections.abc import Awaitable, Callable
+import re
+from collections.abc import Awaitable, Callable, Collection
 from typing import Any, ClassVar
 
 import aiohttp
 from homeassistant.components.button import ButtonEntity
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.components.select import SelectEntity
+from homeassistant.components.sensor import SensorEntity
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.components.time import TimeEntity
 from homeassistant.config_entries import ConfigEntry
@@ -26,6 +28,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import Entity, generate_entity_id
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
@@ -48,6 +51,27 @@ FOLLOW_MIN_CHECKS = 3
 FOLLOW_PAUSE = 3.0
 DEFAULT_DEPARTURE = dt.time(7, 0)
 DEFAULT_ENERGY = 20.0
+# Looks blank. Without a choice Home Assistant would show "unknown", and a
+# truly empty text is easily mistaken for a missing state.
+NO_CHOICE = "\u2002"
+WINDOW_MODES = {"normal": 0, "pv_surplus": 1}
+# Sunday is bit 0, Monday bit 1. Confirmed in the app with single weekdays.
+WEEKDAYS = {
+    "mon": ("Monday", 2),
+    "tue": ("Tuesday", 4),
+    "wed": ("Wednesday", 8),
+    "thu": ("Thursday", 16),
+    "fri": ("Friday", 32),
+    "sat": ("Saturday", 64),
+    "sun": ("Sunday", 1),
+}
+WORKDAYS = ("mon", "tue", "wed", "thu", "fri")
+WINDOW_REPEATS = {
+    "once": (),
+    "workdays": WORKDAYS,
+    "weekend": ("sat", "sun"),
+    "daily": tuple(WEEKDAYS),
+}
 
 
 def _values(coordinator: FusionSolarCoordinator, device_id: str) -> dict[str, Any]:
@@ -256,6 +280,204 @@ async def async_set_next_ride(
     )
 
 
+def _require_idle(coordinator: FusionSolarCoordinator, device_id: str) -> None:
+    """Refuse schedule changes that could silently cancel a ride."""
+    _require_control(coordinator)
+    if (
+        coordinator.charging_expected.get(device_id)
+        or _values(coordinator, device_id).get("ctl_charge_code") in api.ACTIVE_STATUS
+    ):
+        raise ServiceValidationError(
+            "The wallbox is charging or waiting to charge. Turn Charging off "
+            "first. This also cancels an active next ride."
+        )
+
+
+def _plan_backup(coordinator: FusionSolarCoordinator, device_id: str) -> api.Backup:
+    """Keep the last five lists of windows in Home Assistant's storage."""
+
+    async def save(plans: api.Plans, on: bool) -> None:
+        store: Store[dict[str, Any]] = Store(
+            coordinator.hass, 1, f"{DOMAIN}_plan_backup"
+        )
+        data = await store.async_load() or {}
+        entry = {"saved": dt_util.now().isoformat(), "on": on, "plans": plans}
+        data[device_id] = [*data.get(device_id, []), entry][-5:]
+        await store.async_save(data)
+
+    return save
+
+
+def _describe_days(code: Any) -> str:
+    """Name the weekdays behind a repeat code."""
+    if code == 127:
+        return "Daily"
+    if code == 62:
+        return "Mon-Fri"
+    if code == 65:
+        return "Sat-Sun"
+    if not isinstance(code, int) or not 0 < code < 127:
+        return f"Code {code}"
+    return ", ".join(name[:3] for name, bit in WEEKDAYS.values() if code & bit)
+
+
+def build_window(
+    start: dt.datetime,
+    end: dt.datetime,
+    days: Collection[str],
+    mode: str,
+    power: float,
+) -> dict[str, Any]:
+    """Create a charging window in the portal's format. Without days it is used once."""
+    zone = dt_util.get_default_time_zone()
+    start, end = (
+        moment if moment.tzinfo else moment.replace(tzinfo=zone)
+        for moment in (start, end)
+    )
+    start = start.replace(second=0, microsecond=0)
+    end = end.replace(second=0, microsecond=0)
+    length = end.timestamp() - start.timestamp()
+    if not 0 < length < 86400:
+        raise ServiceValidationError("A window must end within 24 h of its start.")
+    plan: dict[str, Any] = {
+        "isNotify": False,
+        "maxChargePower": power,
+        "chargeMode": WINDOW_MODES[mode],
+        "isRepeat": bool(days),
+        "isValid": True,
+        "repeatPeriod": sum(WEEKDAYS[day][1] for day in set(days)),
+    }
+    if not days:
+        if start.timestamp() <= dt_util.utcnow().timestamp():
+            raise ServiceValidationError("The window must start in the future.")
+        plan["startTime"] = str(int(start.timestamp()))
+        plan["stopTime"] = str(int(end.timestamp()))
+        return plan
+    utc_start, utc_end = dt_util.as_utc(start), dt_util.as_utc(end)
+    if len(set(days)) < 7 and utc_start.date() != start.astimezone(zone).date():
+        # Unclear whether the portal counts weekdays in UTC or in local time.
+        raise ServiceValidationError(
+            "A window for certain weekdays cannot start this close to midnight, as the "
+            "portal stores it in UTC. Create it in the app instead."
+        )
+    plan["startTime"] = f"{utc_start:%H:%M}"
+    plan["stopTime"] = f"{utc_end:%H:%M}"
+    return plan
+
+
+async def _async_change_windows(
+    coordinator: FusionSolarCoordinator,
+    device_id: str,
+    label: str,
+    change: Callable[[api.Plans, bool], tuple[api.Plans, bool]],
+) -> None:
+    _require_idle(coordinator, device_id)
+    await async_command(
+        coordinator,
+        device_id,
+        label,
+        lambda client, charger, _: api.change_schedule(
+            client,
+            charger,
+            coordinator.account,
+            _plan_backup(coordinator, device_id),
+            change,
+        ),
+        # change_schedule has already compared the whole list.
+        lambda values: "ctl_plans" in values,
+    )
+
+
+async def async_add_window(
+    coordinator: FusionSolarCoordinator,
+    device_id: str,
+    plan: dict[str, Any],
+    *,
+    replace_once: bool = False,
+) -> None:
+    """Save another window. ``replace_once`` drops all other one-time windows."""
+    limit = _values(coordinator, device_id).get("dynamic_power_limit")
+    if limit is not None and plan["maxChargePower"] > limit:
+        raise ServiceValidationError(f"The wallbox is limited to {limit:g} kW.")
+
+    def change(plans: api.Plans, on: bool) -> tuple[api.Plans, bool]:
+        now = dt_util.utcnow().timestamp()
+        kept = [
+            old
+            for old in plans
+            if not api.has_ended(old, now) and (old["isRepeat"] or not replace_once)
+        ]
+        if not plan["isRepeat"]:
+            start, stop = int(plan["startTime"]), int(plan["stopTime"])
+            for old in map(api.encode_plan, kept):
+                if (
+                    not old["isRepeat"]
+                    and old["isValid"]
+                    and start < int(old["stopTime"])
+                    and int(old["startTime"]) < stop
+                ):
+                    raise FusionSolarException(
+                        f"it overlaps with {summarize_window(old)}"
+                    )
+        return [*kept, plan], on
+
+    await _async_change_windows(
+        coordinator, device_id, "Adding the charging window", change
+    )
+
+
+async def async_delete_window(
+    coordinator: FusionSolarCoordinator, device_id: str, number: int
+) -> None:
+    """Delete the window that Home Assistant shows under ``number``."""
+    shown = _values(coordinator, device_id).get("ctl_plans") or []
+    if not 1 <= number <= len(shown):
+        raise ServiceValidationError(f"There is no charging window {number}.")
+    target = shown[number - 1]
+
+    def change(plans: api.Plans, on: bool) -> tuple[api.Plans, bool]:
+        kept = [plan for plan in plans if not api.same_plan(plan, target)]
+        if len(kept) != len(plans) - 1:
+            raise FusionSolarException(
+                "the windows were changed in the meantime, try again"
+            )
+        # The portal reports no mode without windows, which means Laden.
+        return kept, on and bool(kept)
+
+    await _async_change_windows(
+        coordinator, device_id, "Deleting the charging window", change
+    )
+
+
+async def async_enable_window(
+    coordinator: FusionSolarCoordinator, device_id: str, number: int, enabled: bool
+) -> None:
+    """Switch a saved window on or off without deleting it."""
+    shown = _values(coordinator, device_id).get("ctl_plans") or []
+    if not 1 <= number <= len(shown):
+        raise ServiceValidationError(f"There is no charging window {number}.")
+    target = shown[number - 1]
+    try:
+        ended = api.has_ended(target, dt_util.utcnow().timestamp())
+    except FusionSolarException as err:
+        raise ServiceValidationError(str(err)) from err
+    if ended:
+        raise ServiceValidationError("This one-time window is already over.")
+
+    def change(plans: api.Plans, on: bool) -> tuple[api.Plans, bool]:
+        matches = [plan for plan in plans if api.same_plan(plan, target)]
+        if len(matches) != 1:
+            raise FusionSolarException(
+                "the windows were changed in the meantime, try again"
+            )
+        matches[0]["isValid"] = enabled
+        return plans, on
+
+    await _async_change_windows(
+        coordinator, device_id, f"Switching charging window {number}", change
+    )
+
+
 def resolve_charger(
     hass: HomeAssistant, device_id: str
 ) -> tuple[FusionSolarCoordinator, str]:
@@ -278,6 +500,7 @@ class ChargerEntity(CoordinatorEntity[FusionSolarCoordinator]):
     _key: str
     _label: str
     _requires: str
+    _needs_window = False
 
     def __init__(
         self, coordinator: FusionSolarCoordinator, device_id: str, platform: str
@@ -352,7 +575,12 @@ class ChargingSwitch(ChargerEntity, SwitchEntity):
             self.coordinator,
             self._device_id,
             "Starting the charge",
-            lambda client, charger, _: api.start_charge(client, charger),
+            lambda client, charger, _: (
+                # In scheduled mode the wallbox waits for the saved windows.
+                api.arm_schedule(client, charger)
+                if self.values.get("ctl_schedule") == "1"
+                else api.start_charge(client, charger)
+            ),
             lambda values: values.get("ctl_charge_code") in api.ACTIVE_STATUS,
             expect=True,
             follow=True,
@@ -403,6 +631,229 @@ class PvSurplusSwitch(SignalSwitch):
     _requires = "ctl_pv_surplus"
     _signal = api.SIGNAL_PV_SURPLUS
     _attr_icon = "mdi:solar-power"
+
+
+def describe_window(plan: dict[str, Any]) -> dict[str, Any]:
+    """Describe a saved window in local time for the state attributes."""
+    mode = {0: "Normal", 1: "PV surplus"}.get(plan.get("chargeMode"), "Unknown")
+    window: dict[str, Any] = {"mode": mode, "max_kw": plan.get("maxChargePower")}
+    try:
+        if plan["isRepeat"]:
+            # Weekly windows are stored as UTC clock times.
+            today = dt_util.utcnow().date()
+            for key, field in (("start", "startTime"), ("end", "stopTime")):
+                utc = dt.datetime.combine(
+                    today, dt.time.fromisoformat(plan[field]), dt.UTC
+                )
+                window[key] = dt_util.as_local(utc).strftime("%H:%M")
+            window["days"] = _describe_days(plan.get("repeatPeriod"))
+        else:
+            encoded = api.encode_plan(plan)
+            for key, field in (("start", "startTime"), ("end", "stopTime")):
+                window[key] = dt_util.as_local(
+                    dt_util.utc_from_timestamp(int(encoded[field]))
+                ).isoformat(timespec="minutes")
+            window["days"] = "Once"
+    except (KeyError, TypeError, ValueError, FusionSolarException):
+        window["days"] = "Unreadable"
+    return window
+
+
+class ChargingWindowsSensor(ChargerEntity, SensorEntity):
+    """Number of saved charging windows, with the details as attributes."""
+
+    _key = "charging_windows"
+    _label = "Charging Windows"
+    _requires = "ctl_plans"
+    _attr_icon = "mdi:calendar-multiselect"
+
+    @property
+    def native_value(self) -> int:
+        """Return how many windows are saved."""
+        return len(self.values.get("ctl_plans") or [])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """List the windows in local time."""
+        plans = self.values.get("ctl_plans") or []
+        return {"windows": [describe_window(plan) for plan in plans]}
+
+
+def summarize_window(plan: dict[str, Any]) -> str:
+    """Put a window into one line, such as "Mon-Fri 01:00-05:30, PV surplus, 9 kW"."""
+    window = describe_window(plan)
+    start, end = window.get("start"), window.get("end")
+    if not start or not end:
+        return "Unreadable"
+    if window["days"] == "Once":
+        first, last = dt.datetime.fromisoformat(start), dt.datetime.fromisoformat(end)
+        end_format = "%H:%M" if first.date() == last.date() else "%d.%m.%Y %H:%M"
+        when = f"{first:%d.%m.%Y %H:%M}-{last.strftime(end_format)}"
+    else:
+        when = f"{window['days']} {start}-{end}"
+    power = window["max_kw"]
+    text = f"{when}, {window['mode']}"
+    if isinstance(power, (int, float)):
+        text += f", {power:g} kW"
+    return text if plan.get("isValid", True) else f"{text} (disabled)"
+
+
+class NumberedWindow(ChargerEntity):
+    """An entity for one saved window, counted from 1."""
+
+    _requires = "ctl_plans"
+    _number: int
+
+    @property
+    def _plan(self) -> dict[str, Any] | None:
+        plans = self.values.get("ctl_plans") or []
+        return plans[self._number - 1] if len(plans) >= self._number else None
+
+    @property
+    def available(self) -> bool:
+        """Become unavailable when the window has been deleted."""
+        return super().available and self._plan is not None
+
+
+class ChargingWindowSwitch(NumberedWindow, SwitchEntity):
+    """Use or skip a saved window without deleting it."""
+
+    _attr_icon = "mdi:calendar-check"
+    _attr_entity_category = EntityCategory.CONFIG
+    _pending: bool | None = None
+
+    def __init__(
+        self, coordinator: FusionSolarCoordinator, device_id: str, number: int
+    ) -> None:
+        """Initialize the switch for window ``number``."""
+        self._number = number
+        self._key = f"charging_window_{number}_switch"
+        self._label = f"Charging Window {number} Active"
+        super().__init__(coordinator, device_id, "switch")
+
+    @property
+    def is_on(self) -> bool:
+        """Return True if the window is used."""
+        if self._pending is not None:
+            return self._pending
+        return bool(self._plan and self._plan.get("isValid"))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Show which window this is."""
+        return {"window": summarize_window(self._plan)} if self._plan else {}
+
+    async def _set_enabled(self, enabled: bool) -> None:
+        if self.is_on == enabled:
+            return
+        self._pending = enabled
+        self.async_write_ha_state()
+        try:
+            await async_enable_window(
+                self.coordinator, self._device_id, self._number, enabled
+            )
+        finally:
+            self._pending = None
+            self.async_write_ha_state()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Use the window."""
+        await self._set_enabled(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Skip the window, but keep it."""
+        await self._set_enabled(False)
+
+
+class ChargingWindowSensor(NumberedWindow, SensorEntity):
+    """One saved window in plain text."""
+
+    _attr_icon = "mdi:calendar-clock-outline"
+
+    def __init__(
+        self, coordinator: FusionSolarCoordinator, device_id: str, number: int
+    ) -> None:
+        """Initialize the sensor for window ``number``, counted from 1."""
+        self._number = number
+        self._key = f"charging_window_{number}"
+        self._label = f"Charging Window {number}"
+        super().__init__(coordinator, device_id, "sensor")
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the window in one line."""
+        return summarize_window(self._plan) if self._plan else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the same details as separate values for automations."""
+        return describe_window(self._plan) if self._plan else {}
+
+
+class ScheduledChargingSwitch(ChargerEntity, SwitchEntity):
+    """Geplantes Laden on, Laden off. The saved windows are never changed."""
+
+    _key = "scheduled_charging_switch"
+    _label = "Scheduled Charging"
+    _requires = "ctl_schedule"
+    _attr_icon = "mdi:calendar-clock"
+    _pending: bool | None = None
+
+    @property
+    def available(self) -> bool:
+        """Offer the mode only with an upcoming window. Leaving it always works."""
+        return super().available and (self.is_on or self._has_upcoming_window)
+
+    @property
+    def _has_upcoming_window(self) -> bool:
+        now = dt_util.utcnow().timestamp()
+        for plan in self.values.get("ctl_plans") or []:
+            try:
+                if api.is_usable(api.encode_plan(plan), now):
+                    return True
+            except FusionSolarException:
+                # Unreadable here, but it exists. Turning on explains the problem.
+                return True
+        return False
+
+    @property
+    def is_on(self) -> bool:
+        """Return the mode, or the requested one while it is being changed."""
+        if self._pending is not None:
+            return self._pending
+        return self.values.get("ctl_schedule") == "1"
+
+    async def _set_mode(self, on: bool) -> None:
+        if self.is_on == on:
+            return
+        _require_idle(self.coordinator, self._device_id)
+        self._pending = on
+        self.async_write_ha_state()
+        try:
+            await async_command(
+                self.coordinator,
+                self._device_id,
+                self._label,
+                lambda client, charger, _: api.set_schedule(
+                    client,
+                    charger,
+                    self.coordinator.account,
+                    on,
+                    _plan_backup(self.coordinator, self._device_id),
+                ),
+                lambda values: values.get("ctl_schedule") == ("1" if on else "0"),
+            )
+        finally:
+            self._pending = None
+            self.async_write_ha_state()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Switch to the saved windows."""
+        await self._set_mode(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Switch back to normal charging."""
+        await self._set_mode(False)
 
 
 class DynamicPowerSwitch(SignalSwitch):
@@ -530,12 +981,279 @@ class NextRideButton(NextRideEntity, ButtonEntity):
         )
 
 
+class WindowInput(ChargerEntity):
+    """Inputs for a new charging window. Only the button sends them."""
+
+    _requires = "ctl_plans"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def draft(self) -> dict[str, Any]:
+        """Return the shared input values of this wallbox."""
+        return self.coordinator.window_drafts.setdefault(
+            self._device_id,
+            {
+                "start": dt.time(1, 0),
+                "end": dt.time(5, 0),
+                "days": frozenset(),
+                "custom": False,
+                "mode": "normal",
+                "power": min(11.0, self._power_limit),
+                "delete": None,
+            },
+        )
+
+    @property
+    def _power_limit(self) -> float:
+        return float(self.values.get("dynamic_power_limit") or 22.0)
+
+    def _store(self, field: str, value: Any) -> None:
+        self.draft[field] = value
+        # The delete button depends on the selection.
+        self.coordinator.async_update_listeners()
+
+
+class WindowStart(WindowInput, TimeEntity):
+    """Start of the new window in local time."""
+
+    _key = "new_window_start"
+    _label = "New Charging Window Start"
+    _field = "start"
+    _attr_icon = "mdi:clock-start"
+
+    @property
+    def native_value(self) -> dt.time:
+        """Return the entered time."""
+        return self.draft[self._field]
+
+    async def async_set_value(self, value: dt.time) -> None:
+        """Remember the time until the button is pressed."""
+        self._store(self._field, value)
+
+
+class WindowEnd(WindowStart):
+    """End of the new window. An earlier time than the start is the next day."""
+
+    _key = "new_window_end"
+    _label = "New Charging Window End"
+    _field = "end"
+    _attr_icon = "mdi:clock-end"
+
+
+class WindowRepeat(WindowInput, SelectEntity):
+    """Shortcuts for the weekday switches. Both always show the same choice."""
+
+    _key = "new_window_repeat"
+    _label = "New Charging Window Repeat"
+    _presets: ClassVar[dict[str, frozenset[str]]] = {
+        "Once": frozenset(WINDOW_REPEATS["once"]),
+        "Mon-Fri": frozenset(WINDOW_REPEATS["workdays"]),
+        "Sat-Sun": frozenset(WINDOW_REPEATS["weekend"]),
+        "Daily": frozenset(WINDOW_REPEATS["daily"]),
+    }
+    _custom = "Selected days"
+    _attr_icon = "mdi:calendar-refresh"
+
+    @property
+    def options(self) -> list[str]:
+        """Return the shortcuts and the free choice."""
+        return [*self._presets, self._custom]
+
+    @property
+    def current_option(self) -> str:
+        """Return the shortcut that matches the selected weekdays."""
+        if self.draft["custom"]:
+            return self._custom
+        days = self.draft["days"]
+        return next(
+            (name for name, preset in self._presets.items() if preset == days),
+            self._custom,
+        )
+
+    async def async_select_option(self, option: str) -> None:
+        """Set all weekday switches at once, or leave them to the user."""
+        self.draft["custom"] = option == self._custom
+        if option == self._custom:
+            self.coordinator.async_update_listeners()
+        else:
+            self._store("days", self._presets[option])
+
+
+class WindowDay(WindowInput, SwitchEntity):
+    """One weekday of the new window. Without any, it is used once."""
+
+    _attr_icon = "mdi:calendar-today"
+
+    def __init__(
+        self, coordinator: FusionSolarCoordinator, device_id: str, day: str
+    ) -> None:
+        """Initialize the switch for one weekday."""
+        self._day = day
+        self._key = f"new_window_{day}"
+        self._label = f"New Charging Window {WEEKDAYS[day][0]}"
+        super().__init__(coordinator, device_id, "switch")
+
+    @property
+    def is_on(self) -> bool:
+        """Return True if the weekday is selected."""
+        return self._day in self.draft["days"]
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Select the weekday."""
+        self._store("days", self.draft["days"] | {self._day})
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Deselect the weekday."""
+        self._store("days", self.draft["days"] - {self._day})
+
+
+class WindowMode(WindowInput, SelectEntity):
+    """How to charge in the new window."""
+
+    _key = "new_window_mode"
+    _label = "New Charging Window Mode"
+    _codes: ClassVar[dict[str, str]] = {"normal": "Normal", "pv_surplus": "PV surplus"}
+    _attr_icon = "mdi:solar-power-variant"
+    _attr_options: ClassVar[list[str]] = list(_codes.values())
+
+    @property
+    def current_option(self) -> str:
+        """Return the entered choice."""
+        return self._codes[self.draft["mode"]]
+
+    async def async_select_option(self, option: str) -> None:
+        """Remember the choice until the button is pressed."""
+        code = next(code for code, label in self._codes.items() if label == option)
+        self._store("mode", code)
+
+
+class WindowPower(WindowInput, NumberEntity):
+    """Maximum power in the new window."""
+
+    _key = "new_window_power"
+    _label = "New Charging Window Power"
+    _attr_icon = "mdi:flash"
+    _attr_device_class = NumberDeviceClass.POWER
+    _attr_native_unit_of_measurement = "kW"
+    _attr_native_min_value = 4.1
+    _attr_native_step = 0.1
+    _attr_mode = NumberMode.BOX
+
+    @property
+    def native_max_value(self) -> float:
+        """Return the limit that is set in the wallbox."""
+        return self._power_limit
+
+    @property
+    def native_value(self) -> float:
+        """Return the entered power."""
+        return self.draft["power"]
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Remember the power until the button is pressed."""
+        self._store("power", value)
+
+
+class AddWindowButton(WindowInput, ButtonEntity):
+    """Save the entered window. "Once" means the next time the clock shows it."""
+
+    _key = "add_window"
+    _label = "Add Charging Window"
+    _attr_icon = "mdi:calendar-plus"
+
+    async def async_press(self) -> None:
+        """Send the window to FusionSolar."""
+        draft = self.draft
+        if draft["custom"] and not draft["days"]:
+            raise ServiceValidationError("Select at least one weekday.")
+        start = next_departure(draft["start"])
+        end = next_departure(draft["end"], start.date())
+        if end.timestamp() <= start.timestamp():
+            end = next_departure(draft["end"], start.date() + dt.timedelta(days=1))
+        await async_add_window(
+            self.coordinator,
+            self._device_id,
+            build_window(start, end, draft["days"], draft["mode"], draft["power"]),
+        )
+
+
+class DeleteWindowInput(WindowInput):
+    """Choice and button for deleting a window. They only exist with windows."""
+
+    _needs_window = True
+
+    @property
+    def _choices(self) -> list[str]:
+        plans = self.values.get("ctl_plans") or []
+        return [f"{n}: {summarize_window(plan)}" for n, plan in enumerate(plans, 1)]
+
+    @property
+    def _selected(self) -> int | None:
+        """Return the chosen number, but only while that window still exists."""
+        choices, chosen = self._choices, self.draft["delete"]
+        return choices.index(chosen) + 1 if chosen in choices else None
+
+
+class DeleteWindowSelect(DeleteWindowInput, SelectEntity):
+    """Choose the window to delete."""
+
+    _key = "delete_window_select"
+    _label = "Charging Window to Delete"
+    _attr_icon = "mdi:calendar-search"
+
+    @property
+    def available(self) -> bool:
+        """There is nothing to choose without windows."""
+        return super().available and bool(self._choices)
+
+    @property
+    def options(self) -> list[str]:
+        """Return an empty entry and all saved windows."""
+        return [NO_CHOICE, *self._choices]
+
+    @property
+    def current_option(self) -> str:
+        """Return the chosen window, or the empty entry."""
+        return self.draft["delete"] if self._selected else NO_CHOICE
+
+    async def async_select_option(self, option: str) -> None:
+        """Remember the window until the button is pressed."""
+        self._store("delete", None if option == NO_CHOICE else option)
+
+
+class DeleteWindowButton(DeleteWindowInput, ButtonEntity):
+    """Delete the chosen window."""
+
+    _key = "delete_window"
+    _label = "Delete Charging Window"
+    _attr_icon = "mdi:calendar-remove"
+
+    @property
+    def available(self) -> bool:
+        """Stay disabled until a window has been chosen."""
+        return super().available and self._selected is not None
+
+    async def async_press(self) -> None:
+        """Delete the window in FusionSolar."""
+        number = self._selected
+        if number is None:
+            raise ServiceValidationError("Choose the window to delete first.")
+        await async_delete_window(self.coordinator, self._device_id, number)
+        self._store("delete", None)
+
+
 ENTITIES: dict[str, tuple[type[ChargerEntity], ...]] = {
-    "switch": (ChargingSwitch, PvSurplusSwitch, DynamicPowerSwitch),
-    "select": (CableLockSelect,),
-    "number": (NextRideEnergy,),
-    "time": (NextRideTime,),
-    "button": (NextRideButton,),
+    "switch": (
+        ChargingSwitch,
+        PvSurplusSwitch,
+        ScheduledChargingSwitch,
+        DynamicPowerSwitch,
+    ),
+    "sensor": (ChargingWindowsSensor,),
+    "select": (CableLockSelect, WindowRepeat, WindowMode, DeleteWindowSelect),
+    "number": (NextRideEnergy, WindowPower),
+    "time": (NextRideTime, WindowStart, WindowEnd),
+    "button": (NextRideButton, AddWindowButton, DeleteWindowButton),
 }
 
 
@@ -547,9 +1265,30 @@ def async_setup_charger(
     coordinator = entry.runtime_data
     if not isinstance(coordinator, FusionSolarCoordinator):
         return
-    if not coordinator.wallbox_control:
+    if platform != "sensor" and not coordinator.wallbox_control:
         return
     added: set[str] = set()
+
+    @callback
+    def remove(unique_id: str) -> None:
+        """Remove an entity that has lost its purpose."""
+        registry = er.async_get(coordinator.hass)
+        entity_id = registry.async_get_entity_id(platform, DOMAIN, unique_id)
+        if entity_id:
+            registry.async_remove(entity_id)
+        added.discard(unique_id)
+
+    @callback
+    def remove_deleted(device_id: str, count: int, suffix: str) -> None:
+        """Remove the entities of deleted windows, also those from before a restart."""
+        registry = er.async_get(coordinator.hass)
+        pattern = re.compile(
+            rf"{re.escape(device_id)}_charging_window_(\d+){re.escape(suffix)}"
+        )
+        for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
+            match = pattern.fullmatch(reg.unique_id)
+            if reg.domain == platform and match and int(match[1]) > count:
+                remove(reg.unique_id)
 
     @callback
     def add_new() -> None:
@@ -559,9 +1298,37 @@ def async_setup_charger(
                 continue
             for cls in ENTITIES[platform]:
                 uid = f"{device_id}_{cls._key}"
+                if cls._needs_window:
+                    plans = (data.get("values") or {}).get("ctl_plans")
+                    if plans is not None and not plans:
+                        remove(uid)
+                    if not plans:
+                        continue
                 if uid not in added and cls._requires in (data.get("values") or {}):
                     added.add(uid)
                     new.append(cls(coordinator, device_id, platform))
+            if platform == "switch" and "ctl_plans" in (data.get("values") or {}):
+                for day in WEEKDAYS:
+                    uid = f"{device_id}_new_window_{day}"
+                    if uid not in added:
+                        added.add(uid)
+                        new.append(WindowDay(coordinator, device_id, day))
+            numbered = {
+                "sensor": (ChargingWindowSensor, ""),
+                "switch": (ChargingWindowSwitch, "_switch"),
+            }.get(platform)
+            if numbered is None:
+                continue
+            plans = (data.get("values") or {}).get("ctl_plans")
+            if plans is None:
+                # Not readable right now, which says nothing about the windows.
+                continue
+            remove_deleted(device_id, len(plans), numbered[1])
+            for number in range(1, len(plans) + 1):
+                uid = f"{device_id}_charging_window_{number}{numbered[1]}"
+                if uid not in added:
+                    added.add(uid)
+                    new.append(numbered[0](coordinator, device_id, number))
         if new:
             async_add_entities(new)
 
@@ -579,11 +1346,15 @@ def async_remove_controls(hass: HomeAssistant, entry: ConfigEntry) -> None:
     for device_id, data in (coordinator.data or {}).items():
         if not data.get("charger_id"):
             continue
-        controls = {
+        fixed = {
             (platform, f"{device_id}_{cls._key}")
             for platform, classes in ENTITIES.items()
+            if platform != "sensor"
             for cls in classes
-        }
+        } | {("switch", f"{device_id}_new_window_{day}") for day in WEEKDAYS}
+        window = re.compile(rf"{re.escape(device_id)}_charging_window_\d+_switch")
         for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
-            if (reg.domain, reg.unique_id) in controls:
+            if (reg.domain, reg.unique_id) in fixed or (
+                reg.domain == "switch" and window.fullmatch(reg.unique_id)
+            ):
                 registry.async_remove(reg.entity_id)

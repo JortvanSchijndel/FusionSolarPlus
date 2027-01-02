@@ -114,6 +114,7 @@ class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.account = str(config_entry.data.get("username", ""))
         self.charger_locks: dict[str, asyncio.Lock] = {}
         self.next_ride_drafts: dict[str, dict[str, Any]] = {}
+        self.window_drafts: dict[str, dict[str, Any]] = {}
         # Shown by the charging switch until the wallbox has caught up.
         self.charging_expected: dict[str, bool] = {}
         self.charger_followers: dict[str, asyncio.Task] = {}

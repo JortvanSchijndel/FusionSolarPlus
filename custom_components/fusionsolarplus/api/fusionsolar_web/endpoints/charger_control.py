@@ -11,9 +11,11 @@ status, start/stop and the next ride.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -31,8 +33,24 @@ _STATUS = f"{_BASE}/charger/status/charge-status"
 _START = f"{_BASE}/charger/charge/start-charge"
 _STOP = f"{_BASE}/charger/charge/stop-charge"
 _NEXT_TRIP = f"{_BASE}/charger/plan/next-trip"
+_ARM = f"{_BASE}/charger/auth/confirm-auth"
+_QUERY_PLAN = f"{_BASE}/charger/plan/query-plan"
+_CONFIG_PLAN = f"{_BASE}/charger/plan/config-plan"
 _TIMEOUT = aiohttp.ClientTimeout(total=15)
 _GUN = 1
+PLAN_PAUSE = 2.0
+_PLAN_CHECKS = 4
+_PLAN_FIELDS = frozenset(
+    {
+        "startTime",
+        "stopTime",
+        "chargeMode",
+        "isRepeat",
+        "isValid",
+        "repeatPeriod",
+        "maxChargePower",
+    }
+)
 
 SIGNAL_PV_SURPLUS = 20002
 SIGNAL_CABLE_LOCK = 20005
@@ -164,6 +182,212 @@ async def read_next_trip(client: Any, charger: str) -> dict[str, Any]:
     return result
 
 
+async def read_schedule(client: Any, charger: str) -> dict[str, Any]:
+    """Read the mode (Laden or Geplantes Laden) and all saved windows."""
+    body = _checked(
+        await client.get(_QUERY_PLAN, params={"dnId": charger}, timeout=_TIMEOUT)
+    )
+    plans = body.get("plans") if isinstance(body, dict) else None
+    if not isinstance(plans, list) or not all(isinstance(p, dict) for p in plans):
+        raise FusionSolarException("No list of charging windows in the reply.")
+    # Without any window the portal leaves switchOn out.
+    if "switchOn" not in body and plans:
+        raise FusionSolarException("The charging mode is missing in the reply.")
+    return {
+        "on": str(body.get("switchOn", 0)) in ("1", "True"),
+        "plans": sorted(plans, key=_plan_order),
+    }
+
+
+def _plan_order(plan: dict[str, Any]) -> tuple[bool, int, str]:
+    """Number windows consistently: the portal changes their order at times."""
+    start = plan.get("startTime")
+    if plan.get("isRepeat"):
+        return True, 0, str(start)
+    try:
+        return False, _seconds(start), ""
+    except (TypeError, ValueError):
+        return False, 0, str(start)
+
+
+def _seconds(value: Any) -> int:
+    """One-time windows are read in milliseconds but have to be sent in seconds."""
+    stamp = int(value)
+    return stamp // 1000 if stamp > 10**11 else stamp
+
+
+def encode_plan(plan: dict[str, Any]) -> dict[str, Any]:
+    """Turn a window that was read into the form the app sends back."""
+    if missing := _PLAN_FIELDS - plan.keys():
+        raise FusionSolarException(
+            f"A charging window lacks {', '.join(sorted(missing))}. Use the app."
+        )
+    try:
+        power = float(plan["maxChargePower"])
+        encoded = {
+            **plan,
+            "maxChargePower": int(power) if power.is_integer() else power,
+            "chargeMode": int(plan["chargeMode"]),
+            "repeatPeriod": int(plan["repeatPeriod"]),
+        }
+        if not plan["isRepeat"]:
+            encoded["startTime"] = str(_seconds(plan["startTime"]))
+            encoded["stopTime"] = str(_seconds(plan["stopTime"]))
+    except (TypeError, ValueError, OverflowError) as err:
+        raise FusionSolarException("A charging window is unreadable.") from err
+    return encoded
+
+
+def _fingerprint(plans: list[dict[str, Any]], now: float) -> list[str]:
+    """Compare windows independent of order. Ended one-time windows may vanish."""
+    encoded = [encode_plan(plan) for plan in plans]
+    return sorted(
+        json.dumps(plan, sort_keys=True)
+        for plan in encoded
+        if plan["isRepeat"] or int(plan["stopTime"]) > now
+    )
+
+
+async def _write_schedule(
+    client: Any, charger: str, account: str, plans: list[dict[str, Any]], on: bool
+) -> None:
+    _checked(
+        await client.post(
+            _CONFIG_PLAN,
+            json={
+                "switchOn": "1" if on else "0",
+                "accountId": account,
+                "plans": [encode_plan(plan) for plan in plans],
+                "dnId": _dn(charger),
+            },
+            timeout=_TIMEOUT,
+        )
+    )
+
+
+async def _schedule_is(
+    client: Any, charger: str, plans: list[dict[str, Any]], on: bool
+) -> bool:
+    for _ in range(_PLAN_CHECKS):
+        await asyncio.sleep(PLAN_PAUSE)
+        try:
+            after = await read_schedule(client, charger)
+            now = datetime.now(UTC).timestamp()
+            if after["on"] == on and _fingerprint(after["plans"], now) == _fingerprint(
+                plans, now
+            ):
+                return True
+        except (FusionSolarException, aiohttp.ClientError, TimeoutError) as err:
+            _LOGGER.debug("Could not check the charging windows: %s", err)
+    return False
+
+
+type Plans = list[dict[str, Any]]
+type Backup = Callable[[Plans, bool], Awaitable[None]]
+
+
+def has_ended(plan: dict[str, Any], now: float) -> bool:
+    """Return True for a one-time window that is over."""
+    encoded = encode_plan(plan)
+    return not encoded["isRepeat"] and int(encoded["stopTime"]) <= now
+
+
+def is_usable(plan: dict[str, Any], now: float) -> bool:
+    """Return True if the window is switched on and not over."""
+    return bool(plan.get("isValid")) and not has_ended(plan, now)
+
+
+def same_plan(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    """Compare two windows regardless of seconds or milliseconds."""
+    return encode_plan(one) == encode_plan(other)
+
+
+async def change_schedule(
+    client: Any,
+    charger: str,
+    account: str,
+    backup: Backup,
+    change: Callable[[Plans, bool], tuple[Plans, bool]],
+) -> None:
+    """Change the mode or the windows without losing any other window.
+
+    The portal replaces the whole list on each change. So nothing is sent
+    unless two reads agree, the list is backed up first, compared afterwards
+    and restored once if it came back different. ``change`` receives the saved
+    windows and the mode and returns what both should become.
+    """
+    before = await read_schedule(client, charger)
+    await asyncio.sleep(PLAN_PAUSE)
+    second = await read_schedule(client, charger)
+    plans, now = second["plans"], datetime.now(UTC).timestamp()
+    if second["on"] != before["on"] or _fingerprint(plans, now) != _fingerprint(
+        before["plans"], now
+    ):
+        raise FusionSolarException("The charging windows are changing, try again.")
+
+    wanted, on = change([dict(plan) for plan in plans], before["on"])
+    if on == before["on"] and _fingerprint(wanted, now) == _fingerprint(plans, now):
+        return
+
+    await backup(plans, before["on"])
+    try:
+        await _write_schedule(client, charger, account, wanted, on)
+    except (TimeoutError, aiohttp.ClientError) as err:
+        _LOGGER.warning("No reply to the schedule change (%s), checking it", err)
+    if await _schedule_is(client, charger, wanted, on):
+        return
+
+    _LOGGER.error("The schedule change was not confirmed, restoring the windows")
+    try:
+        await _write_schedule(client, charger, account, plans, before["on"])
+        restored = await _schedule_is(client, charger, plans, before["on"])
+    except (FusionSolarException, aiohttp.ClientError, TimeoutError):
+        restored = False
+    raise FusionSolarException(
+        "the change was not confirmed; "
+        + (
+            "the previous mode and windows were restored."
+            if restored
+            else "restoring failed too. Check the windows in the FusionSolar app."
+        )
+    )
+
+
+async def set_schedule(
+    client: Any, charger: str, account: str, on: bool, backup: Backup
+) -> None:
+    """Switch between Laden and Geplantes Laden and keep every window."""
+
+    def change(plans: Plans, _: bool) -> tuple[Plans, bool]:
+        now = datetime.now(UTC).timestamp()
+        if on and not any(is_usable(plan, now) for plan in plans):
+            raise FusionSolarException(
+                "There is no upcoming charging window that is switched on."
+            )
+        return plans, on
+
+    await change_schedule(client, charger, account, backup, change)
+
+
+async def arm_schedule(client: Any, charger: str) -> None:
+    """Send the app's "Zeitsteuerung" request: wait for the saved windows.
+
+    Taken from Matthias2703's fork and confirmed on a SCharger-22KT-S0.
+    """
+    _checked(
+        await client.post(
+            _ARM,
+            json={
+                "accountId": "",
+                "authType": 0,
+                "gunNumber": _GUN,
+                "dnId": _dn(charger),
+            },
+            timeout=_TIMEOUT,
+        )
+    )
+
+
 async def read_control(
     client: Any, charger: str, connector: str, *, live: bool = False
 ) -> dict[str, Any]:
@@ -173,6 +397,7 @@ async def read_control(
         ("settings", lambda: read_signals(client, connector)),
         ("charge status", lambda: read_charge_status(client, charger, live=live)),
         ("next ride", lambda: read_next_trip(client, charger)),
+        ("schedule", lambda: read_schedule(client, charger)),
     ):
         try:
             result = await read()
@@ -196,6 +421,9 @@ async def read_control(
         elif name == "charge status":
             values["ctl_charge_code"] = result
             values["charge_status"] = CHARGE_STATUS.get(result, f"Unknown ({result})")
+        elif name == "schedule":
+            values["ctl_schedule"] = "1" if result["on"] else "0"
+            values["ctl_plans"] = result["plans"]
         elif result["supported"]:
             values["ctl_next_trip"] = True
             if "time" in result:

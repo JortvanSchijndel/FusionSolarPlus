@@ -26,7 +26,13 @@ from .api.fusionsolar_web.endpoints.charger_history import get_charger_history
 from .api.fusionsolar_web.exceptions import FusionSolarException
 from .api.fusionsolar_web.http_client import FusionSolarHttpClient
 from .charger_entities import (
+    WEEKDAYS,
+    WINDOW_MODES,
+    WINDOW_REPEATS,
+    async_add_window,
+    async_delete_window,
     async_set_next_ride,
+    build_window,
     next_departure,
     resolve_charger,
 )
@@ -193,6 +199,57 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Required("energy_kwh"): vol.All(
                     vol.Coerce(float), vol.Range(min=MIN_TRIP_KWH, max=MAX_TRIP_KWH)
                 ),
+            }
+        ),
+    )
+
+    async def handle_add_window(call: ServiceCall) -> None:
+        """Save a charging window for the scheduled mode."""
+        coord, key = resolve_charger(hass, call.data["device_id"])
+        plan = build_window(
+            call.data["start"],
+            call.data["end"],
+            call.data.get("days") or WINDOW_REPEATS[call.data["repeat"]],
+            call.data["mode"],
+            call.data["power_kw"],
+        )
+        await async_add_window(
+            coord, key, plan, replace_once=call.data["replace_one_time"]
+        )
+
+    hass.services.async_register(
+        DOMAIN,
+        "add_charging_window",
+        handle_add_window,
+        schema=vol.Schema(
+            {
+                vol.Required("device_id"): str,
+                vol.Required("start"): cv.datetime,
+                vol.Required("end"): cv.datetime,
+                vol.Optional("repeat", default="once"): vol.In(list(WINDOW_REPEATS)),
+                vol.Optional("days"): vol.All(cv.ensure_list, [vol.In(list(WEEKDAYS))]),
+                vol.Optional("mode", default="normal"): vol.In(list(WINDOW_MODES)),
+                vol.Optional("power_kw", default=11.0): vol.All(
+                    vol.Coerce(float), vol.Range(min=4.1, max=22.0)
+                ),
+                vol.Optional("replace_one_time", default=False): cv.boolean,
+            }
+        ),
+    )
+
+    async def handle_delete_window(call: ServiceCall) -> None:
+        """Delete one saved charging window."""
+        coord, key = resolve_charger(hass, call.data["device_id"])
+        await async_delete_window(coord, key, call.data["window"])
+
+    hass.services.async_register(
+        DOMAIN,
+        "delete_charging_window",
+        handle_delete_window,
+        schema=vol.Schema(
+            {
+                vol.Required("device_id"): str,
+                vol.Required("window"): vol.All(vol.Coerce(int), vol.Range(min=1)),
             }
         ),
     )
