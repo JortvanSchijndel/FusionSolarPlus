@@ -1,4 +1,4 @@
-"""Wallbox control: PV surplus, start/stop and cable lock.
+"""Wallbox control: PV surplus, start/stop, cable lock and the next ride.
 
 Requests were captured from the FusionSolar app. ``set-config-info`` and the
 start/stop requests were first implemented by Matthias2703 in the
@@ -6,12 +6,15 @@ start/stop requests were first implemented by Matthias2703 in the
 
 Two objects are involved and must not be mixed up: the *connector* owns the
 working mode, cable lock and dynamic power; the *charger* owns the charge
-status and start/stop.
+status, start/stop and the next ride.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import math
+from datetime import UTC, datetime
 from typing import Any
 
 import aiohttp
@@ -27,6 +30,7 @@ _SET_CONFIG = f"{_BASE}/device/set-config-info"
 _STATUS = f"{_BASE}/charger/status/charge-status"
 _START = f"{_BASE}/charger/charge/start-charge"
 _STOP = f"{_BASE}/charger/charge/stop-charge"
+_NEXT_TRIP = f"{_BASE}/charger/plan/next-trip"
 _TIMEOUT = aiohttp.ClientTimeout(total=15)
 _GUN = 1
 
@@ -61,6 +65,9 @@ CHARGE_STATUS = {
 # Charging, or released and waiting to charge.
 ACTIVE_STATUS = frozenset({2, 3, 6, 8, 10, 11})
 TRANSITIONAL_STATUS = frozenset({4, 8})
+
+MIN_TRIP_KWH = 1.0
+MAX_TRIP_KWH = 150.0
 
 
 def _checked(body: Any) -> Any:
@@ -133,6 +140,30 @@ async def read_charge_status(client: Any, charger: str, *, live: bool = False) -
         raise FusionSolarException("No charge status in the reply.") from err
 
 
+async def read_next_trip(client: Any, charger: str) -> dict[str, Any]:
+    """Read the stored ride. It can lie in the past, the cloud keeps the last one."""
+    body = _checked(
+        await client.get(_NEXT_TRIP, params={"dnId": charger}, timeout=_TIMEOUT)
+    )
+    data = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(data, dict):
+        raise FusionSolarException("No next ride in the reply.")
+    result: dict[str, Any] = {"supported": data.get("isSupportNextTrip") is not False}
+    try:
+        stamp = int(data["nextTripTime"])
+        if stamp > 0:
+            result["time"] = datetime.fromtimestamp(stamp, UTC)
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        pass
+    try:
+        energy = float(data["chargingEnergy"])
+        if math.isfinite(energy) and energy >= 0:
+            result["energy"] = energy
+    except (KeyError, TypeError, ValueError):
+        pass
+    return result
+
+
 async def read_control(
     client: Any, charger: str, connector: str, *, live: bool = False
 ) -> dict[str, Any]:
@@ -141,6 +172,7 @@ async def read_control(
     for name, read in (
         ("settings", lambda: read_signals(client, connector)),
         ("charge status", lambda: read_charge_status(client, charger, live=live)),
+        ("next ride", lambda: read_next_trip(client, charger)),
     ):
         try:
             result = await read()
@@ -164,6 +196,12 @@ async def read_control(
         elif name == "charge status":
             values["ctl_charge_code"] = result
             values["charge_status"] = CHARGE_STATUS.get(result, f"Unknown ({result})")
+        elif result["supported"]:
+            values["ctl_next_trip"] = True
+            if "time" in result:
+                values["next_trip_time"] = result["time"]
+            if "energy" in result:
+                values["next_trip_energy"] = result["energy"]
     return values
 
 
@@ -208,3 +246,29 @@ async def stop_charge(client: Any, charger: str) -> None:
             timeout=_TIMEOUT,
         )
     )
+
+
+async def write_next_trip(
+    client: Any, charger: str, account: str, departure: datetime, energy: float
+) -> None:
+    """Store the next ride. This request is form encoded, unlike the others."""
+    if departure.tzinfo is None:
+        raise ValueError("departure needs a time zone")
+    if not MIN_TRIP_KWH <= energy <= MAX_TRIP_KWH:
+        raise ValueError(f"energy must be {MIN_TRIP_KWH:g}-{MAX_TRIP_KWH:g} kWh")
+    body = _checked(
+        await client.post(
+            _NEXT_TRIP,
+            data={
+                "accountId": account,
+                "chargingEnergy": str(float(energy)),
+                "dnId": str(charger),
+                "nextTripTime": str(int(departure.timestamp())),
+            },
+            timeout=_TIMEOUT,
+        )
+    )
+    # Even an accepted ride came back with an exceptionId inside "description",
+    # so that text is only logged. The caller confirms by reading the ride back.
+    if isinstance(body, dict):
+        _LOGGER.debug("Next ride reply: %s", json.dumps(body)[:300])

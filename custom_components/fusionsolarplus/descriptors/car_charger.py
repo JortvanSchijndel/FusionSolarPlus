@@ -29,6 +29,20 @@ FIXED_DESCRIPTORS = (
         entity_mode=ENTITY_MODE_SIMPLE,
     ),
     CarChargerEntityDescription(
+        key="next_trip_time",
+        name="Next Ride",
+        icon="mdi:car-clock",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    CarChargerEntityDescription(
+        key="next_trip_energy",
+        name="Next Ride Energy",
+        native_unit_of_measurement="kWh",
+        device_class=SensorDeviceClass.ENERGY,
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    CarChargerEntityDescription(
         key="dynamic_power_limit",
         name="Dynamic Charging Power Limit",
         entity_category=EntityCategory.DIAGNOSTIC,

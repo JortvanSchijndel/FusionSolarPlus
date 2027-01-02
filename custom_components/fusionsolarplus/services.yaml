@@ -86,3 +86,39 @@ get_charger_history:
       required: true
       selector:
         date:
+
+set_next_ride:
+  name: Set next ride
+  description: Tell the wallbox when the car is needed and how much energy to charge until then.
+  fields:
+    device_id:
+      name: Charger
+      description: Choose the charger device.
+      required: true
+      selector:
+        device:
+          integration: fusionsolarplus
+    departure:
+      name: Departure
+      description: Time in the Home Assistant time zone. Without a date, its next occurrence is used.
+      required: true
+      example: "07:00:00"
+      selector:
+        time:
+    date:
+      name: Date
+      description: Optional day of the ride.
+      required: false
+      selector:
+        date:
+    energy_kwh:
+      name: Energy
+      description: Energy to charge before the ride.
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 150
+          step: 1
+          unit_of_measurement: kWh
+          mode: box

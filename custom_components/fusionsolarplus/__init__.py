@@ -21,9 +21,15 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
 from .api.fusionsolar_web.auth import FusionSolarAuth
 from .api.fusionsolar_web.endpoints.battery import forced_charge_discharge
+from .api.fusionsolar_web.endpoints.charger_control import MAX_TRIP_KWH, MIN_TRIP_KWH
 from .api.fusionsolar_web.endpoints.charger_history import get_charger_history
 from .api.fusionsolar_web.exceptions import FusionSolarException
 from .api.fusionsolar_web.http_client import FusionSolarHttpClient
+from .charger_entities import (
+    async_set_next_ride,
+    next_departure,
+    resolve_charger,
+)
 from .const import DOMAIN
 from .coordinator import FusionSolarCoordinator, FusionSolarKioskCoordinator
 from .migration import (
@@ -39,6 +45,8 @@ PLATFORMS: list[Platform] = [
     Platform.SWITCH,
     Platform.NUMBER,
     Platform.SELECT,
+    Platform.TIME,
+    Platform.BUTTON,
 ]
 
 SERVICE_FORCED_CHARGE_DISCHARGE = "forced_charge_discharge"
@@ -161,6 +169,32 @@ def _register_services(hass: HomeAssistant) -> None:
             {vol.Required("device_id"): str, vol.Required("date"): cv.date}
         ),
         supports_response=SupportsResponse.ONLY,
+    )
+
+    async def handle_next_ride(call: ServiceCall) -> None:
+        """Set the wallbox's next ride in one step."""
+        coord, key = resolve_charger(hass, call.data["device_id"])
+        await async_set_next_ride(
+            coord,
+            key,
+            next_departure(call.data["departure"], call.data.get("date")),
+            call.data["energy_kwh"],
+        )
+
+    hass.services.async_register(
+        DOMAIN,
+        "set_next_ride",
+        handle_next_ride,
+        schema=vol.Schema(
+            {
+                vol.Required("device_id"): str,
+                vol.Required("departure"): cv.time,
+                vol.Optional("date"): cv.date,
+                vol.Required("energy_kwh"): vol.All(
+                    vol.Coerce(float), vol.Range(min=MIN_TRIP_KWH, max=MAX_TRIP_KWH)
+                ),
+            }
+        ),
     )
 
     async def handle_forced_charge_discharge(call: ServiceCall) -> None:

@@ -51,6 +51,29 @@ from .utils.helpers import get_entity_mode
 _LOGGER = logging.getLogger(__name__)
 
 
+def localize_departure(values: dict[str, Any]) -> None:
+    """Convert the wallbox's departure clock time from UTC to local time.
+
+    The value has no date. The stored ride supplies it when both agree, which
+    gives the right offset if the clocks change before the departure.
+    """
+    raw = values.get("departure_time")
+    if not isinstance(raw, str):
+        return
+    clock = dt_util.parse_time(raw)
+    if clock is None:
+        return
+    moment = dt_util.utcnow().replace(
+        hour=clock.hour, minute=clock.minute, second=clock.second, microsecond=0
+    )
+    ride = values.get("next_trip_time")
+    if isinstance(ride, datetime.datetime):
+        ride = dt_util.as_utc(ride)
+        if (ride.hour, ride.minute) == (clock.hour, clock.minute):
+            moment = ride
+    values["departure_time"] = dt_util.as_local(moment).strftime("%H:%M:%S")
+
+
 class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Class to manage fetching data from the API."""
 
@@ -87,8 +110,10 @@ class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self._inverter_lifecycle: dict[str, dict[str, Any]] = {}
 
-        # Wallbox control: one command at a time.
+        # Wallbox control: one command at a time, and the next ride inputs.
+        self.account = str(config_entry.data.get("username", ""))
         self.charger_locks: dict[str, asyncio.Lock] = {}
+        self.next_ride_drafts: dict[str, dict[str, Any]] = {}
         # Shown by the charging switch until the wallbox has caught up.
         self.charging_expected: dict[str, bool] = {}
         self.charger_followers: dict[str, asyncio.Task] = {}
@@ -398,6 +423,7 @@ class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 settings=self._charger_settings,
                 control=True,
             )
+            localize_departure(device_data.setdefault("values", {}))
         elif any(
             t in device_type
             for t in ("meter", "power_sensor", "powersensor", "power sensor")

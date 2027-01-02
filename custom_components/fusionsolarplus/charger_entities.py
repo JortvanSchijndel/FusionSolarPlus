@@ -1,4 +1,4 @@
-"""Writable wallbox entities: charging, PV surplus and cable lock.
+"""Writable wallbox entities: charging, PV surplus, cable lock and the next ride.
 
 Every write is confirmed by reading the value back, because the portal answers
 successful writes with an empty or even misleading body.
@@ -7,21 +7,27 @@ successful writes with an empty or even misleading body.
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, ClassVar
 
 import aiohttp
+from homeassistant.components.button import ButtonEntity
+from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.components.time import TimeEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import Entity, generate_entity_id
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .api.fusionsolar_web.endpoints import charger_control as api
 from .api.fusionsolar_web.exceptions import (
@@ -40,6 +46,8 @@ CONFIRM_PAUSE = 2.5
 FOLLOW_CHECKS = 10
 FOLLOW_MIN_CHECKS = 3
 FOLLOW_PAUSE = 3.0
+DEFAULT_DEPARTURE = dt.time(7, 0)
+DEFAULT_ENERGY = 20.0
 
 
 def _values(coordinator: FusionSolarCoordinator, device_id: str) -> dict[str, Any]:
@@ -66,7 +74,7 @@ async def _async_follow(
     """Track the charge status until the wallbox has settled.
 
     The portal stores a command at once, but the status follows seconds later
-    (1 -> 8 -> 10 after a start). If the expected state never shows up,
+    (1 -> 8 -> 10 after setting a ride). If the expected state never shows up,
     the switch falls back to what the wallbox reports.
     """
     for check in range(1, FOLLOW_CHECKS + 1):
@@ -192,6 +200,76 @@ async def _async_send_and_confirm(
         f"{label} was sent but not confirmed. "
         f"The wallbox reports: {fresh.get('charge_status', 'no status')}."
     )
+
+
+def next_departure(departure: dt.time, day: dt.date | None = None) -> dt.datetime:
+    """Return the next local occurrence of ``departure``, or that time on ``day``."""
+    now = dt_util.now()
+
+    def at(date: dt.date) -> dt.datetime:
+        return dt.datetime.combine(
+            date, departure.replace(tzinfo=None), dt_util.get_default_time_zone()
+        )
+
+    if day is not None:
+        return at(day)
+    trip = at(now.date())
+    if trip.timestamp() <= now.timestamp():
+        trip = at(now.date() + dt.timedelta(days=1))
+    return trip
+
+
+async def async_set_next_ride(
+    coordinator: FusionSolarCoordinator,
+    device_id: str,
+    departure: dt.datetime,
+    energy: float,
+) -> None:
+    """Store a ride in FusionSolar and confirm it."""
+    if departure.timestamp() <= dt_util.utcnow().timestamp():
+        raise ServiceValidationError("The departure must be in the future.")
+    stamp = int(departure.timestamp())
+
+    def stored(values: dict[str, Any]) -> bool:
+        time = values.get("next_trip_time")
+        return (
+            time is not None
+            and int(time.timestamp()) == stamp
+            and abs(values.get("next_trip_energy", -1) - energy) < 0.05
+        )
+
+    await async_command(
+        coordinator,
+        device_id,
+        "Setting the next ride",
+        lambda client, charger, _: api.write_next_trip(
+            client, charger, coordinator.account, departure, energy
+        ),
+        stored,
+        # A ride releases the wallbox, but only with a car plugged in.
+        expect=(
+            True
+            if _values(coordinator, device_id).get("ctl_charge_code") not in (None, 0)
+            else None
+        ),
+        follow=True,
+    )
+
+
+def resolve_charger(
+    hass: HomeAssistant, device_id: str
+) -> tuple[FusionSolarCoordinator, str]:
+    """Find the coordinator and key of the selected wallbox."""
+    device = dr.async_get(hass).async_get(device_id)
+    for entry_id in device.config_entries if device else ():
+        entry = hass.config_entries.async_get_entry(entry_id)
+        coordinator = getattr(entry, "runtime_data", None)
+        if not isinstance(coordinator, FusionSolarCoordinator):
+            continue
+        for key, data in (coordinator.data or {}).items():
+            if data.get("charger_id") and (DOMAIN, key) in device.identifiers:
+                return coordinator, key
+    raise ServiceValidationError("Select a loaded FusionSolar wallbox.")
 
 
 class ChargerEntity(CoordinatorEntity[FusionSolarCoordinator]):
@@ -364,9 +442,100 @@ class CableLockSelect(ChargerEntity, SelectEntity):
         await self._write_signal(api.SIGNAL_CABLE_LOCK, code)
 
 
+class NextRideEntity(ChargerEntity):
+    """Inputs for the next ride. They are only sent by the button.
+
+    The inputs start with the ride stored in FusionSolar and follow it when it
+    changes there, for example in the app.
+    """
+
+    _requires = "ctl_next_trip"
+
+    @property
+    def draft(self) -> dict[str, Any]:
+        """Return the shared input values of this wallbox."""
+        draft = self.coordinator.next_ride_drafts.setdefault(
+            self._device_id,
+            {"cloud": None, "time": DEFAULT_DEPARTURE, "energy": DEFAULT_ENERGY},
+        )
+        time = self.values.get("next_trip_time")
+        energy = self.values.get("next_trip_energy")
+        if time is not None and draft["cloud"] != (time, energy):
+            draft["cloud"] = (time, energy)
+            draft["time"] = dt_util.as_local(time).time().replace(second=0)
+            if energy is not None and energy >= api.MIN_TRIP_KWH:
+                draft["energy"] = min(energy, api.MAX_TRIP_KWH)
+        return draft
+
+
+class NextRideTime(NextRideEntity, TimeEntity):
+    """Departure time in the Home Assistant time zone."""
+
+    _key = "next_ride_time_input"
+    _label = "Next Ride Departure"
+    _attr_icon = "mdi:clock-outline"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def native_value(self) -> dt.time:
+        """Return the entered time."""
+        return self.draft["time"]
+
+    async def async_set_value(self, value: dt.time) -> None:
+        """Remember the time until the button is pressed."""
+        self.draft["time"] = value
+        self.async_write_ha_state()
+
+
+class NextRideEnergy(NextRideEntity, NumberEntity):
+    """Energy to charge before the next ride."""
+
+    _key = "next_ride_energy_input"
+    _label = "Next Ride Energy Target"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:battery-charging-medium"
+    _attr_device_class = NumberDeviceClass.ENERGY
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_native_min_value = api.MIN_TRIP_KWH
+    _attr_native_max_value = api.MAX_TRIP_KWH
+    _attr_native_step = 1.0
+    _attr_mode = NumberMode.BOX
+
+    @property
+    def native_value(self) -> float:
+        """Return the entered energy."""
+        return self.draft["energy"]
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Remember the energy until the button is pressed."""
+        self.draft["energy"] = value
+        self.async_write_ha_state()
+
+
+class NextRideButton(NextRideEntity, ButtonEntity):
+    """Send the entered ride. It applies to the next time the clock shows it."""
+
+    _key = "next_ride_set"
+    _label = "Set Next Ride"
+    _attr_icon = "mdi:car-clock"
+
+    async def async_press(self) -> None:
+        """Store the ride in FusionSolar."""
+        draft = self.draft
+        await async_set_next_ride(
+            self.coordinator,
+            self._device_id,
+            next_departure(draft["time"]),
+            float(draft["energy"]),
+        )
+
+
 ENTITIES: dict[str, tuple[type[ChargerEntity], ...]] = {
     "switch": (ChargingSwitch, PvSurplusSwitch, DynamicPowerSwitch),
     "select": (CableLockSelect,),
+    "number": (NextRideEnergy,),
+    "time": (NextRideTime,),
+    "button": (NextRideButton,),
 }
 
 

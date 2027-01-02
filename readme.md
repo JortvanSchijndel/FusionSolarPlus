@@ -375,7 +375,10 @@ Only tested with a SCharger-22KT-S0 and an EMMA-A02 so far.
 | --- | --- |
 | Charging | Starts or stops charging. Also on while waiting for PV power |
 | PV Surplus Charging | On: PV surplus, off: normal charging |
+| Next Ride Departure, Next Ride Energy Target, Set Next Ride | Charge a given energy before the next departure. Turning Charging off cancels the ride |
 | Cable Lock, Dynamic Charging Power | Settings of the wallbox |
+
+The next ride can also be set with the action `fusionsolarplus.set_next_ride`.
 
 Every command is read back and fails with an error if the wallbox does not confirm it.
 Charging power limits stay read-only, because lowering them can delete saved schedules.

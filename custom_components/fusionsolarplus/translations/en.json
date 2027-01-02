@@ -82,7 +82,7 @@
           "kiosk_url": "Kiosk URL",
           "entity_mode": "Entity Mode",
           "installer": "Enable installer access. By checking this checkbox I confirm that I have read the installer disclaimer.",
-          "wallbox_control": "Enable wallbox control (start/stop, PV surplus, cable lock). It uses an unofficial Huawei interface, at your own risk."
+          "wallbox_control": "Enable wallbox control (start/stop, PV surplus, next ride). It uses an unofficial Huawei interface, at your own risk."
         }
       }
     },
