@@ -86,3 +86,150 @@ get_charger_history:
       required: true
       selector:
         date:
+
+set_next_ride:
+  name: Set next ride
+  description: Tell the wallbox when the car is needed and how much energy to charge until then.
+  fields:
+    device_id:
+      name: Charger
+      description: Choose the charger device.
+      required: true
+      selector:
+        device:
+          integration: fusionsolarplus
+    departure:
+      name: Departure
+      description: Time in the Home Assistant time zone. Without a date, its next occurrence is used.
+      required: true
+      example: "07:00:00"
+      selector:
+        time:
+    date:
+      name: Date
+      description: Optional day of the ride.
+      required: false
+      selector:
+        date:
+    energy_kwh:
+      name: Energy
+      description: Energy to charge before the ride.
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 150
+          step: 1
+          unit_of_measurement: kWh
+          mode: box
+
+add_charging_window:
+  name: Add charging window
+  description: Save a window for scheduled charging. Charging must be off. Turn on Scheduled Charging and then Charging to use it.
+  fields:
+    device_id:
+      name: Charger
+      description: Choose the charger device.
+      required: true
+      selector:
+        device:
+          integration: fusionsolarplus
+    start:
+      name: Start
+      description: Local date and time. Only the time counts for repeating windows.
+      required: true
+      selector:
+        datetime:
+    end:
+      name: End
+      description: Within 24 hours of the start.
+      required: true
+      selector:
+        datetime:
+    repeat:
+      name: Repeat
+      description: Repeating windows are stored in UTC and may shift by an hour when the clocks change.
+      default: once
+      selector:
+        select:
+          options:
+            - label: Once
+              value: once
+            - label: Mon-Fri
+              value: workdays
+            - label: Sat-Sun
+              value: weekend
+            - label: Daily
+              value: daily
+    days:
+      name: Weekdays
+      description: Repeat on these weekdays. Takes precedence over Repeat.
+      required: false
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Monday
+              value: mon
+            - label: Tuesday
+              value: tue
+            - label: Wednesday
+              value: wed
+            - label: Thursday
+              value: thu
+            - label: Friday
+              value: fri
+            - label: Saturday
+              value: sat
+            - label: Sunday
+              value: sun
+    mode:
+      name: Mode
+      description: Charge normally, or only with PV surplus.
+      default: normal
+      selector:
+        select:
+          options:
+            - label: Normal
+              value: normal
+            - label: PV surplus
+              value: pv_surplus
+    power_kw:
+      name: Maximum power
+      description: Must be within the limits of the wallbox. Without it, 11 kW or the limit is used.
+      required: false
+      selector:
+        number:
+          min: 1.4
+          max: 22
+          step: 0.1
+          unit_of_measurement: kW
+          mode: box
+    replace_one_time:
+      name: Replace one-time windows
+      description: Delete all other one-time windows in the same step.
+      default: false
+      selector:
+        boolean:
+
+delete_charging_window:
+  name: Delete charging window
+  description: Delete one saved window. Charging must be off.
+  fields:
+    device_id:
+      name: Charger
+      description: Choose the charger device.
+      required: true
+      selector:
+        device:
+          integration: fusionsolarplus
+    window:
+      name: Window
+      description: Number of the Charging Window sensor.
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 20
+          step: 1
+          mode: box

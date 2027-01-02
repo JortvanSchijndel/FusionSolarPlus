@@ -155,7 +155,10 @@ async def test_coordinator_settings_mode(hass, mode):
     client.post.side_effect = [
         {"childList": [{"elementId": 22}]},
         {"22": [{"id": 10004, "realValue": "Charging"}]},
-        {"22": [{"id": 20002, "value": "0"}]},
+        *([{"22": [{"id": 20002, "value": "0"}]}] if mode == "complex" else []),
+        {"22": [{"id": 20002, "value": "0"}]},  # wallbox control
+        {"chargeStatus": 1},
+        {"code": 0, "data": {"records": []}},
     ]
     entry = MagicMock(data={"plant_id": "test"}, options={"entity_mode": mode})
     coordinator = FusionSolarCoordinator(hass, client, MagicMock(), entry)
@@ -165,7 +168,7 @@ async def test_coordinator_settings_mode(hass, mode):
     assert data["values"]["status"] == "Charging"
     if mode == "complex":
         assert data["values"]["configured_working_mode"] == "Normal"
-        assert client.post.await_count == 3
+        assert client.post.await_count == 6
     else:
         assert "configured_working_mode" not in data["values"]
-        assert client.post.await_count == 2
+        assert client.post.await_count == 5

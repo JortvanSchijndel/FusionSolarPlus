@@ -9,11 +9,13 @@ lifecycle tracking, and per-device telemetry fetches.
 surfaces expired/broken Kiosk URLs as fixable repair issues.
 """
 
+import asyncio
 import datetime
 import logging
 import time
 from datetime import timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
@@ -29,6 +31,7 @@ from .api.fusionsolar_web.endpoints.backup_box import get_backup_box_data
 from .api.fusionsolar_web.endpoints.battery import get_battery_data
 from .api.fusionsolar_web.endpoints.car_charger import get_car_charger_data
 from .api.fusionsolar_web.endpoints.charger_settings import ChargerSettings
+from .api.fusionsolar_web.endpoints.charger_statistics import ChargerStatistics
 from .api.fusionsolar_web.endpoints.emma import get_emma_data
 from .api.fusionsolar_web.endpoints.inverter import get_inverter_data
 from .api.fusionsolar_web.endpoints.plant import get_devices_for_plant, get_plant_data
@@ -39,10 +42,38 @@ from .api.fusionsolar_web.exceptions import (
 )
 from .api.fusionsolar_web.http_client import FusionSolarHttpClient
 from .api.kiosk import FusionSolarKiosk, FusionSolarKioskException
-from .const import CONF_INSTALLER, DOMAIN, ENTITY_MODE_COMPLEX
+from .const import (
+    CONF_INSTALLER,
+    CONF_WALLBOX_CONTROL,
+    DOMAIN,
+    ENTITY_MODE_COMPLEX,
+)
 from .utils.helpers import get_entity_mode
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def localize_departure(values: dict[str, Any]) -> None:
+    """Convert the wallbox's departure clock time from UTC to local time.
+
+    The value has no date. The stored ride supplies it when both agree, which
+    gives the right offset if the clocks change before the departure.
+    """
+    raw = values.get("departure_time")
+    if not isinstance(raw, str):
+        return
+    clock = dt_util.parse_time(raw)
+    if clock is None:
+        return
+    moment = dt_util.utcnow().replace(
+        hour=clock.hour, minute=clock.minute, second=clock.second, microsecond=0
+    )
+    ride = values.get("next_trip_time")
+    if isinstance(ride, datetime.datetime):
+        ride = dt_util.as_utc(ride)
+        if (ride.hour, ride.minute) == (clock.hour, clock.minute):
+            moment = ride
+    values["departure_time"] = dt_util.as_local(moment).strftime("%H:%M:%S")
 
 
 class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -79,15 +110,35 @@ class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if get_entity_mode(config_entry) == ENTITY_MODE_COMPLEX
             else None
         )
+        self._charger_statistics = ChargerStatistics()
         self._inverter_lifecycle: dict[str, dict[str, Any]] = {}
+
+        # Wallbox control: one command at a time, and the next ride inputs.
+        self.account = str(config_entry.data.get("username", ""))
+        self.charger_locks: dict[str, asyncio.Lock] = {}
+        self.next_ride_drafts: dict[str, dict[str, Any]] = {}
+        self.window_drafts: dict[str, dict[str, Any]] = {}
+        # Shown by the charging switch until the wallbox has caught up.
+        self.charging_expected: dict[str, bool] = {}
+        self.charger_followers: dict[str, asyncio.Task] = {}
 
         # Load manual devices if any
         self._manual_devices = config_entry.data.get("manual_devices", [])
         entry_options = getattr(config_entry, "options", None) or {}
         entry_data = getattr(config_entry, "data", None) or {}
+        self.wallbox_control = bool(
+            entry_options.get(
+                CONF_WALLBOX_CONTROL, entry_data.get(CONF_WALLBOX_CONTROL, False)
+            )
+        )
         self.installer = bool(
             entry_options.get(CONF_INSTALLER, entry_data.get(CONF_INSTALLER, False))
         )
+
+    def invalidate_charger_settings(self) -> None:
+        """Read the wallbox settings again on the next poll."""
+        if self._charger_settings is not None:
+            self._charger_settings.invalidate()
 
     @property
     def discovered_devices(self) -> list[dict[str, Any]]:
@@ -374,7 +425,19 @@ class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 device_name,
                 device_id,
                 settings=self._charger_settings,
+                control=True,
             )
+            values = device_data.setdefault("values", {})
+            localize_departure(values)
+            if charger_id := device_data.get("charger_id"):
+                values.update(
+                    await self._charger_statistics.read(
+                        self.client,
+                        device_dn,
+                        charger_id,
+                        ZoneInfo(self.hass.config.time_zone),
+                    )
+                )
         elif any(
             t in device_type
             for t in ("meter", "power_sensor", "powersensor", "power sensor")

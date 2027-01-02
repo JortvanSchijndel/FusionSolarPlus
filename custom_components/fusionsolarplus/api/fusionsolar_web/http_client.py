@@ -12,9 +12,29 @@ from typing import Any
 
 import aiohttp
 
-from .exceptions import AuthenticationException, FusionSolarException
+from .exceptions import (
+    AuthenticationException,
+    FusionSolarException,
+    PermissionDeniedException,
+)
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _error_reason(body: Any) -> str | None:
+    """Return the portal's explanation from an error reply, if there is one."""
+    try:
+        data = json.loads(body)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    for key in ("descArgs", "reasonArgs", "message", "description", "exceptionId"):
+        value = data.get(key)
+        for text in value if isinstance(value, list) else [value]:
+            if isinstance(text, str) and text.strip():
+                return " ".join(text.split())[:200]
+    return None
 
 
 class FusionSolarHttpClient:
@@ -82,6 +102,13 @@ class FusionSolarHttpClient:
         try:
             body = await resp.read()
 
+            # A missing role is not an expired session: logging in again is useless.
+            if resp.status in (401, 403) and b"dphomemgrservice.common.0006" in body:
+                _LOGGER.debug("No permission for %s %s", method, path)
+                raise PermissionDeniedException(
+                    "this FusionSolar account has no permission for it"
+                )
+
             if resp.status in (401, 403, 406) or (
                 resp.status in (400, 500)
                 and (
@@ -99,7 +126,10 @@ class FusionSolarHttpClient:
                 _LOGGER.error(
                     "HTTP error %s: %s, Body: %s", resp.status, err.message, body
                 )
-                raise FusionSolarException(f"HTTP error: {resp.status}")
+                reason = _error_reason(body)
+                raise FusionSolarException(
+                    f"HTTP error: {resp.status}" + (f" ({reason})" if reason else "")
+                )
 
             try:
                 return json.loads(body)

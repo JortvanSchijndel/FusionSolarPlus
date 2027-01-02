@@ -7,6 +7,8 @@ subdomains, entity mode flags, and Huawei's numeric currency ID mapping.
 DOMAIN = "fusionsolarplus"
 
 CONF_INSTALLER = "installer"
+# Off by default: the commands use an interface that Huawei does not document.
+CONF_WALLBOX_CONTROL = "wallbox_control"
 DISCLAIMER_URL = "https://github.com/JortvanSchijndel/FusionSolarPlus/blob/master/installer_disclaimer.md"
 
 SUBDOMAINS: tuple[str, ...] = (

@@ -163,6 +163,33 @@ class TestHttpClientResponses:
         assert "HTTP error: 500" in str(exc_info.value)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "body, expected",
+        [
+            (
+                b'{"descArgs":["Time span of charge plan is conflicted"]}',
+                "HTTP error: 500 (Time span of charge plan is conflicted)",
+            ),
+            (b'{"descArgs":null,"reasonArgs":[" "]}', "HTTP error: 500"),
+            (b"[1]", "HTTP error: 500"),
+            (b"\xff<html>", "HTTP error: 500"),
+        ],
+    )
+    async def test_http_500_names_the_reason(
+        self, client, mock_session, body, expected
+    ):
+        mock_resp = MagicMock(status=500, read=AsyncMock(return_value=body))
+        mock_resp.raise_for_status = MagicMock(
+            side_effect=aiohttp.ClientResponseError(
+                request_info=MagicMock(), history=(), status=500, message="Error"
+            )
+        )
+        mock_session.request = AsyncMock(return_value=mock_resp)
+        with pytest.raises(FusionSolarException) as exc_info:
+            await client.get("/api/test")
+        assert str(exc_info.value) == expected
+
+    @pytest.mark.asyncio
     async def test_http_404_raises_fusionsolar_exception(self, client, mock_session):
         mock_resp = MagicMock()
         mock_resp.status = 404
