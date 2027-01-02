@@ -280,6 +280,23 @@ async def async_set_next_ride(
     )
 
 
+def power_range(values: dict[str, Any]) -> tuple[float, float]:
+    """Return the lowest and highest charging power in kW for this wallbox.
+
+    The lowest power is 6 A: 1.4 kW on one phase, 4.1 kW on three phases.
+    Single-phase models are rated for up to 7.4 kW.
+    """
+
+    def known(*keys: str) -> list[float]:
+        found = (values.get(key) for key in keys)
+        return [float(v) for v in found if isinstance(v, (int, float)) and v > 0]
+
+    rated = min(known("rated_power", "rated_output_power"), default=22.0)
+    lowest = 1.4 if rated <= 7.4 else 4.1
+    highest = min([rated, *known("dynamic_power_limit")])
+    return lowest, max(lowest, highest)
+
+
 def _require_idle(coordinator: FusionSolarCoordinator, device_id: str) -> None:
     """Refuse schedule changes that could silently cancel a ride."""
     _require_control(coordinator)
@@ -396,9 +413,11 @@ async def async_add_window(
     replace_once: bool = False,
 ) -> None:
     """Save another window. ``replace_once`` drops all other one-time windows."""
-    limit = _values(coordinator, device_id).get("dynamic_power_limit")
-    if limit is not None and plan["maxChargePower"] > limit:
-        raise ServiceValidationError(f"The wallbox is limited to {limit:g} kW.")
+    lowest, highest = power_range(_values(coordinator, device_id))
+    if not lowest <= plan["maxChargePower"] <= highest:
+        raise ServiceValidationError(
+            f"The power must be {lowest:g} to {highest:g} kW for this wallbox."
+        )
 
     def change(plans: api.Plans, on: bool) -> tuple[api.Plans, bool]:
         now = dt_util.utcnow().timestamp()
@@ -998,14 +1017,16 @@ class WindowInput(ChargerEntity):
                 "days": frozenset(),
                 "custom": False,
                 "mode": "normal",
-                "power": min(11.0, self._power_limit),
+                "power": None,
                 "delete": None,
             },
         )
 
     @property
-    def _power_limit(self) -> float:
-        return float(self.values.get("dynamic_power_limit") or 22.0)
+    def _power(self) -> float:
+        """Return the entered power, or 11 kW, within the limits of the wallbox."""
+        lowest, highest = power_range(self.values)
+        return min(max(self.draft["power"] or 11.0, lowest), highest)
 
     def _store(self, field: str, value: Any) -> None:
         self.draft[field] = value
@@ -1135,19 +1156,23 @@ class WindowPower(WindowInput, NumberEntity):
     _attr_icon = "mdi:flash"
     _attr_device_class = NumberDeviceClass.POWER
     _attr_native_unit_of_measurement = "kW"
-    _attr_native_min_value = 4.1
     _attr_native_step = 0.1
     _attr_mode = NumberMode.BOX
 
     @property
+    def native_min_value(self) -> float:
+        """Return the lowest power of the wallbox."""
+        return power_range(self.values)[0]
+
+    @property
     def native_max_value(self) -> float:
-        """Return the limit that is set in the wallbox."""
-        return self._power_limit
+        """Return the rated power or the limit that is set in the wallbox."""
+        return power_range(self.values)[1]
 
     @property
     def native_value(self) -> float:
         """Return the entered power."""
-        return self.draft["power"]
+        return self._power
 
     async def async_set_native_value(self, value: float) -> None:
         """Remember the power until the button is pressed."""
@@ -1173,7 +1198,7 @@ class AddWindowButton(WindowInput, ButtonEntity):
         await async_add_window(
             self.coordinator,
             self._device_id,
-            build_window(start, end, draft["days"], draft["mode"], draft["power"]),
+            build_window(start, end, draft["days"], draft["mode"], self._power),
         )
 
 

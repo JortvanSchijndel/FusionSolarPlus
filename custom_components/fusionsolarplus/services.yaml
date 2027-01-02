@@ -196,11 +196,11 @@ add_charging_window:
               value: pv_surplus
     power_kw:
       name: Maximum power
-      description: Must not exceed the limit of the wallbox.
-      default: 11
+      description: Must be within the limits of the wallbox. Without it, 11 kW or the limit is used.
+      required: false
       selector:
         number:
-          min: 4.1
+          min: 1.4
           max: 22
           step: 0.1
           unit_of_measurement: kW

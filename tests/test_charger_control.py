@@ -27,7 +27,11 @@ from custom_components.fusionsolarplus.api.fusionsolar_web.exceptions import (
     FusionSolarException,
     PermissionDeniedException,
 )
-from custom_components.fusionsolarplus.charger_entities import NO_CHOICE, next_departure
+from custom_components.fusionsolarplus.charger_entities import (
+    NO_CHOICE,
+    next_departure,
+    power_range,
+)
 from custom_components.fusionsolarplus.const import DOMAIN
 from custom_components.fusionsolarplus.coordinator import localize_departure
 
@@ -705,6 +709,41 @@ async def test_window_can_be_added_in_the_gui(hass, cloud):
     plan = cloud.writes[-1][1]["plans"][-1]
     assert (plan["startTime"], plan["stopTime"]) == ("22:00", "04:00")
     assert (plan["repeatPeriod"], plan["chargeMode"]) == (127, 1)
+
+
+async def test_window_power_fits_a_single_phase_wallbox(hass, cloud):
+    """An SCharger-7KS-S0 is rated for 7.4 kW and starts at 1.4 kW."""
+    power = eid("number", "new_charging_window_power")
+    assert hass.states.get(power).attributes["min"] == 4.1
+    cloud.entry.runtime_data.data["NE=1"]["values"]["rated_power"] = 7.4
+    cloud.entry.runtime_data.async_update_listeners()
+    state = hass.states.get(power)
+    assert (state.state, state.attributes["min"], state.attributes["max"]) == (
+        "7.4",
+        1.4,
+        7.4,
+    )
+    window = {"start": "2027-01-02 15:00", "end": "2027-01-02 16:00"}
+    with pytest.raises(ServiceValidationError, match="1.4 to 7.4 kW"):
+        await _window(hass, "add_charging_window", **window, power_kw=11)
+    assert cloud.writes == []
+    await _window(hass, "add_charging_window", **window)
+    sent = {p["startTime"]: p["maxChargePower"] for p in cloud.writes[0][1]["plans"]}
+    assert sent["1798898400"] == 7.4
+
+
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        ({}, (4.1, 22.0)),
+        ({"rated_power": 22.0, "dynamic_power_limit": 11.0}, (4.1, 11.0)),
+        ({"rated_power": 7.4}, (1.4, 7.4)),
+        ({"rated_output_power": 7.4, "dynamic_power_limit": 3.7}, (1.4, 3.7)),
+        ({"rated_power": "-", "dynamic_power_limit": None}, (4.1, 22.0)),
+    ],
+)
+def test_power_range(values, expected):
+    assert power_range(values) == expected
 
 
 async def test_window_can_be_switched_off_and_on(hass, cloud):

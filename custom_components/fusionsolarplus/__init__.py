@@ -34,6 +34,7 @@ from .charger_entities import (
     async_set_next_ride,
     build_window,
     next_departure,
+    power_range,
     resolve_charger,
 )
 from .const import DOMAIN
@@ -206,12 +207,15 @@ def _register_services(hass: HomeAssistant) -> None:
     async def handle_add_window(call: ServiceCall) -> None:
         """Save a charging window for the scheduled mode."""
         coord, key = resolve_charger(hass, call.data["device_id"])
+        power = call.data.get("power_kw")
+        if power is None:
+            power = min(11.0, power_range((coord.data or {})[key]["values"])[1])
         plan = build_window(
             call.data["start"],
             call.data["end"],
             call.data.get("days") or WINDOW_REPEATS[call.data["repeat"]],
             call.data["mode"],
-            call.data["power_kw"],
+            power,
         )
         await async_add_window(
             coord, key, plan, replace_once=call.data["replace_one_time"]
@@ -229,8 +233,8 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Optional("repeat", default="once"): vol.In(list(WINDOW_REPEATS)),
                 vol.Optional("days"): vol.All(cv.ensure_list, [vol.In(list(WEEKDAYS))]),
                 vol.Optional("mode", default="normal"): vol.In(list(WINDOW_MODES)),
-                vol.Optional("power_kw", default=11.0): vol.All(
-                    vol.Coerce(float), vol.Range(min=4.1, max=22.0)
+                vol.Optional("power_kw"): vol.All(
+                    vol.Coerce(float), vol.Range(min=1.4, max=22.0)
                 ),
                 vol.Optional("replace_one_time", default=False): cv.boolean,
             }
