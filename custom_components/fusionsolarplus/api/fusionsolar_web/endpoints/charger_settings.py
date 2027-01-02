@@ -76,6 +76,10 @@ class ChargerSettings:
     def __init__(self) -> None:
         self._cache: dict[str, tuple[tuple[str, str], float, dict]] = {}
 
+    def invalidate(self) -> None:
+        """Forget cached settings after a write."""
+        self._cache.clear()
+
     async def read(
         self, client: Any, device_dn: str, charger: str, connector: str
     ) -> dict:

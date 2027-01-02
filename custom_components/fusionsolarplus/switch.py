@@ -31,6 +31,7 @@ from .api.fusionsolar_web.endpoints.inverter import (
     set_inverter_config_signal,
     toggle_inverter_power,
 )
+from .charger_entities import async_setup_charger
 from .coordinator import FusionSolarCoordinator
 from .utils.helpers import build_device_info, is_installer_enabled, slugify
 
@@ -99,6 +100,8 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up installer-only switch entities when credential + installer mode is active."""
+    async_setup_charger(entry, async_add_entities, "switch")
+
     if not is_installer_enabled(entry):
         return
 

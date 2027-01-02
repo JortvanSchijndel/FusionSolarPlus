@@ -361,6 +361,25 @@ This action makes two requests on demand using the existing session. It does
 not change live sensors or write statistics to Recorder. Availability and
 sampling intervals can vary by device and account.
 
+#### Control the wallbox
+
+Wallbox control is **off by default**, because it uses an unofficial Huawei interface.
+Enable it under **Settings → Devices & Services → FusionSolarPlus → Configure**. Without
+it, only the sensors are available.
+
+Single-connector Wallboxes can be controlled without installer access. Sign in with
+the plant owner's account, as other accounts may lack the permission for some controls.
+Only tested with a SCharger-22KT-S0 and an EMMA-A02 so far.
+
+| Entity | What it does |
+| --- | --- |
+| Charging | Starts or stops charging. Also on while waiting for PV power |
+| PV Surplus Charging | On: PV surplus, off: normal charging |
+| Cable Lock, Dynamic Charging Power | Settings of the wallbox |
+
+Every command is read back and fails with an error if the wallbox does not confirm it.
+Charging power limits stay read-only, because lowering them can delete saved schedules.
+
 #### Live sensors
 
 In Complex mode, single-connector Wallboxes can report read-only charging settings.

@@ -10,6 +10,7 @@ import logging
 import time
 from typing import Any
 
+from .charger_control import read_control
 from .charger_settings import ChargerSettings
 from .common import is_missing_value, parse_float_or_raw
 
@@ -153,6 +154,7 @@ async def get_car_charger_data(
     device_id: str,
     *,
     settings: ChargerSettings | None = None,
+    control: bool = False,
 ) -> dict:
     """Fetch car charger connector/device IDs and realtime telemetry."""
     url = "/rest/dp/pvms/organization/v1/tree"
@@ -177,6 +179,7 @@ async def get_car_charger_data(
         dn_id_2 = _dn_id(mo_res.get("data", {}).get("mo", {}).get("dnId"))
 
     values: dict[str, Any] = {}
+    controllable = False
     if dn_id_1 and dn_id_2:
         url_rt = "/rest/neteco/web/homemgr/v1/device/get-realtime-info"
         payload_rt = {
@@ -193,6 +196,11 @@ async def get_car_charger_data(
 
         if settings is not None and len(tree_res["childList"]) == 1:
             values.update(await settings.read(client, device_dn, dn_id_2, dn_id_1))
+
+        # With several connectors it is unclear which one a command would reach.
+        if control and dn_id_1 != dn_id_2 and len(tree_res["childList"]) == 1:
+            controllable = True
+            values.update(await read_control(client, dn_id_2, dn_id_1))
 
     # Prefer the hardware ESN (signal 455770003) over the opaque NE=... DN as
     # canonical device_id, and pop it so it does not become a duplicate sensor.
@@ -211,6 +219,8 @@ async def get_car_charger_data(
     return {
         "device_type": "car_charger",
         "connector_dn": connector_dn,
+        "charger_id": dn_id_2 if controllable else None,
+        "connector_id": dn_id_1 if controllable else None,
         "device_name": device_name,
         "device_id": device_id,
         "values": values,

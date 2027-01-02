@@ -12,7 +12,11 @@ from typing import Any
 
 import aiohttp
 
-from .exceptions import AuthenticationException, FusionSolarException
+from .exceptions import (
+    AuthenticationException,
+    FusionSolarException,
+    PermissionDeniedException,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -81,6 +85,13 @@ class FusionSolarHttpClient:
 
         try:
             body = await resp.read()
+
+            # A missing role is not an expired session: logging in again is useless.
+            if resp.status in (401, 403) and b"dphomemgrservice.common.0006" in body:
+                _LOGGER.debug("No permission for %s %s", method, path)
+                raise PermissionDeniedException(
+                    "this FusionSolar account has no permission for it"
+                )
 
             if resp.status in (401, 403, 406) or (
                 resp.status in (400, 500)

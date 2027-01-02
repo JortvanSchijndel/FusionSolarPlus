@@ -32,9 +32,11 @@ from .api.kiosk import (
     FusionSolarKioskException,
     FusionSolarKioskUrlError,
 )
+from .charger_entities import async_remove_controls
 from .const import (
     CONF_ENTITY_MODE,
     CONF_INSTALLER,
+    CONF_WALLBOX_CONTROL,
     DISCLAIMER_URL,
     DOMAIN,
     ENTITY_MODE_COMPLEX,
@@ -388,6 +390,14 @@ class FusionSolarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class FusionSolarOptionsFlow(config_entries.OptionsFlow):
     """Handle options flow for FusionSolar Plus V3."""
 
+    def _has_wallbox(self) -> bool:
+        """Return True if the plant has a wallbox that can be controlled."""
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        data = getattr(coordinator, "data", None)
+        return isinstance(data, dict) and any(
+            device.get("charger_id") for device in data.values()
+        )
+
     def _cleanup_excluded_entities(self, entity_mode: str) -> None:
         """Remove entities that are excluded in the newly selected entity mode."""
         if entity_mode != ENTITY_MODE_SIMPLE:
@@ -426,6 +436,13 @@ class FusionSolarOptionsFlow(config_entries.OptionsFlow):
             )
         )
 
+        current_control = bool(
+            self.config_entry.options.get(
+                CONF_WALLBOX_CONTROL,
+                self.config_entry.data.get(CONF_WALLBOX_CONTROL, False),
+            )
+        )
+
         if user_input is not None:
             new_mode = user_input.get(CONF_ENTITY_MODE, current_mode)
             new_data = dict(self.config_entry.data)
@@ -433,6 +450,9 @@ class FusionSolarOptionsFlow(config_entries.OptionsFlow):
             if not is_kiosk:
                 new_data[CONF_INSTALLER] = bool(
                     user_input.get(CONF_INSTALLER, current_installer)
+                )
+                new_data[CONF_WALLBOX_CONTROL] = bool(
+                    user_input.get(CONF_WALLBOX_CONTROL, current_control)
                 )
 
             if is_kiosk:
@@ -459,6 +479,8 @@ class FusionSolarOptionsFlow(config_entries.OptionsFlow):
                     self.config_entry, data=new_data
                 )
                 self._cleanup_excluded_entities(new_mode)
+                if current_control and not new_data.get(CONF_WALLBOX_CONTROL):
+                    async_remove_controls(self.hass, self.config_entry)
                 if is_kiosk:
                     ir.async_delete_issue(
                         self.hass, DOMAIN, f"kiosk_error_{self.config_entry.entry_id}"
@@ -471,6 +493,10 @@ class FusionSolarOptionsFlow(config_entries.OptionsFlow):
             fields[vol.Required("kiosk_url", default=current_url)] = str
         else:
             fields[vol.Optional(CONF_INSTALLER, default=current_installer)] = bool
+            if current_control or self._has_wallbox():
+                fields[vol.Optional(CONF_WALLBOX_CONTROL, default=current_control)] = (
+                    bool
+                )
         fields[vol.Required(CONF_ENTITY_MODE, default=current_mode)] = vol.In(
             ENTITY_MODE_OPTIONS
         )

@@ -9,6 +9,7 @@ lifecycle tracking, and per-device telemetry fetches.
 surfaces expired/broken Kiosk URLs as fixable repair issues.
 """
 
+import asyncio
 import datetime
 import logging
 import time
@@ -39,7 +40,12 @@ from .api.fusionsolar_web.exceptions import (
 )
 from .api.fusionsolar_web.http_client import FusionSolarHttpClient
 from .api.kiosk import FusionSolarKiosk, FusionSolarKioskException
-from .const import CONF_INSTALLER, DOMAIN, ENTITY_MODE_COMPLEX
+from .const import (
+    CONF_INSTALLER,
+    CONF_WALLBOX_CONTROL,
+    DOMAIN,
+    ENTITY_MODE_COMPLEX,
+)
 from .utils.helpers import get_entity_mode
 
 _LOGGER = logging.getLogger(__name__)
@@ -81,13 +87,29 @@ class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self._inverter_lifecycle: dict[str, dict[str, Any]] = {}
 
+        # Wallbox control: one command at a time.
+        self.charger_locks: dict[str, asyncio.Lock] = {}
+        # Shown by the charging switch until the wallbox has caught up.
+        self.charging_expected: dict[str, bool] = {}
+        self.charger_followers: dict[str, asyncio.Task] = {}
+
         # Load manual devices if any
         self._manual_devices = config_entry.data.get("manual_devices", [])
         entry_options = getattr(config_entry, "options", None) or {}
         entry_data = getattr(config_entry, "data", None) or {}
+        self.wallbox_control = bool(
+            entry_options.get(
+                CONF_WALLBOX_CONTROL, entry_data.get(CONF_WALLBOX_CONTROL, False)
+            )
+        )
         self.installer = bool(
             entry_options.get(CONF_INSTALLER, entry_data.get(CONF_INSTALLER, False))
         )
+
+    def invalidate_charger_settings(self) -> None:
+        """Read the wallbox settings again on the next poll."""
+        if self._charger_settings is not None:
+            self._charger_settings.invalidate()
 
     @property
     def discovered_devices(self) -> list[dict[str, Any]]:
@@ -374,6 +396,7 @@ class FusionSolarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 device_name,
                 device_id,
                 settings=self._charger_settings,
+                control=True,
             )
         elif any(
             t in device_type

@@ -23,6 +23,12 @@ class CarChargerEntityDescription(SensorEntityDescription):
 
 FIXED_DESCRIPTORS = (
     CarChargerEntityDescription(
+        key="charge_status",
+        name="Charge Status",
+        icon="mdi:ev-station",
+        entity_mode=ENTITY_MODE_SIMPLE,
+    ),
+    CarChargerEntityDescription(
         key="dynamic_power_limit",
         name="Dynamic Charging Power Limit",
         entity_category=EntityCategory.DIAGNOSTIC,
