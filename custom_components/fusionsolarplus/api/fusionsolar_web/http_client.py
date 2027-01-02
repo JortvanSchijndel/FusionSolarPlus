@@ -21,6 +21,22 @@ from .exceptions import (
 _LOGGER = logging.getLogger(__name__)
 
 
+def _error_reason(body: Any) -> str | None:
+    """Return the portal's explanation from an error reply, if there is one."""
+    try:
+        data = json.loads(body)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    for key in ("descArgs", "reasonArgs", "message", "description", "exceptionId"):
+        value = data.get(key)
+        for text in value if isinstance(value, list) else [value]:
+            if isinstance(text, str) and text.strip():
+                return " ".join(text.split())[:200]
+    return None
+
+
 class FusionSolarHttpClient:
     """Base HTTP client for FusionSolar API."""
 
@@ -110,7 +126,10 @@ class FusionSolarHttpClient:
                 _LOGGER.error(
                     "HTTP error %s: %s, Body: %s", resp.status, err.message, body
                 )
-                raise FusionSolarException(f"HTTP error: {resp.status}")
+                reason = _error_reason(body)
+                raise FusionSolarException(
+                    f"HTTP error: {resp.status}" + (f" ({reason})" if reason else "")
+                )
 
             try:
                 return json.loads(body)

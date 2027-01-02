@@ -377,7 +377,7 @@ Only tested with a SCharger-22KT-S0 and an EMMA-A02 so far.
 | PV Surplus Charging | On: PV surplus, off: normal charging |
 | Next Ride Departure, Next Ride Energy Target, Set Next Ride | Charge a given energy before the next departure. Turning Charging off cancels the ride |
 | Scheduled Charging | On: charge in the saved windows, off: normal charging |
-| Charging Window *n* Active | Uses or skips a saved window |
+| Charging Window *n* Active | Uses or skips a saved window. Repeating windows are numbered first |
 | New Charging Window ..., Add Charging Window | Creates a window. Without a weekday it is used once |
 | Charging Window to Delete, Delete Charging Window | Deletes a window |
 | Cable Lock, Dynamic Charging Power | Settings of the wallbox |

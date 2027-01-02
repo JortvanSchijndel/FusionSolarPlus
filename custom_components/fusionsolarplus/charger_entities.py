@@ -283,7 +283,8 @@ async def async_set_next_ride(
 def power_range(values: dict[str, Any]) -> tuple[float, float]:
     """Return the lowest and highest charging power in kW for this wallbox.
 
-    The lowest power is 6 A: 1.4 kW on one phase, 4.1 kW on three phases.
+    The portal reports both for the limit that is set in the wallbox. Without
+    them, the lowest power is 6 A: 1.4 kW on one phase, 4.1 kW on three phases.
     Single-phase models are rated for up to 7.4 kW.
     """
 
@@ -292,18 +293,22 @@ def power_range(values: dict[str, Any]) -> tuple[float, float]:
         return [float(v) for v in found if isinstance(v, (int, float)) and v > 0]
 
     rated = min(known("rated_power", "rated_output_power"), default=22.0)
-    lowest = 1.4 if rated <= 7.4 else 4.1
-    highest = min([rated, *known("dynamic_power_limit")])
+    lowest = min(known("ctl_power_min"), default=1.4 if rated <= 7.4 else 4.1)
+    highest = min([rated, *known("ctl_power_limit", "dynamic_power_limit")])
     return lowest, max(lowest, highest)
 
 
-def _require_idle(coordinator: FusionSolarCoordinator, device_id: str) -> None:
-    """Refuse schedule changes that could silently cancel a ride."""
-    _require_control(coordinator)
-    if (
-        coordinator.charging_expected.get(device_id)
-        or _values(coordinator, device_id).get("ctl_charge_code") in api.ACTIVE_STATUS
-    ):
+async def _async_require_idle(
+    coordinator: FusionSolarCoordinator, device_id: str, client: Any, charger: str
+) -> None:
+    """Refuse schedule changes that could silently cancel a ride.
+
+    The last poll can be a minute old, and a ride may just have been set in the
+    app. So the status is read right before the change.
+    """
+    code = await api.read_charge_status(client, charger, live=True)
+    _merge(coordinator, device_id, api.describe_status(code))
+    if coordinator.charging_expected.get(device_id) or code in api.ACTIVE_STATUS:
         raise ServiceValidationError(
             "The wallbox is charging or waiting to charge. Turn Charging off "
             "first. This also cancels an active next ride."
@@ -388,18 +393,21 @@ async def _async_change_windows(
     label: str,
     change: Callable[[api.Plans, bool], tuple[api.Plans, bool]],
 ) -> None:
-    _require_idle(coordinator, device_id)
-    await async_command(
-        coordinator,
-        device_id,
-        label,
-        lambda client, charger, _: api.change_schedule(
+    async def send(client: Any, charger: str, _: str) -> None:
+        await _async_require_idle(coordinator, device_id, client, charger)
+        await api.change_schedule(
             client,
             charger,
             coordinator.account,
             _plan_backup(coordinator, device_id),
             change,
-        ),
+        )
+
+    await async_command(
+        coordinator,
+        device_id,
+        label,
+        send,
         # change_schedule has already compared the whole list.
         lambda values: "ctl_plans" in values,
     )
@@ -413,7 +421,12 @@ async def async_add_window(
     replace_once: bool = False,
 ) -> None:
     """Save another window. ``replace_once`` drops all other one-time windows."""
-    lowest, highest = power_range(_values(coordinator, device_id))
+    _require_control(coordinator)
+    values = _values(coordinator, device_id)
+    if not (values.get("ctl_power_limit") or values.get("dynamic_power_limit")):
+        # The rated power can be higher, and a window above the limit is risky.
+        raise ServiceValidationError("The power limit of the wallbox is not known yet.")
+    lowest, highest = power_range(values)
     if not lowest <= plan["maxChargePower"] <= highest:
         raise ServiceValidationError(
             f"The power must be {lowest:g} to {highest:g} kW for this wallbox."
@@ -845,7 +858,18 @@ class ScheduledChargingSwitch(ChargerEntity, SwitchEntity):
     async def _set_mode(self, on: bool) -> None:
         if self.is_on == on:
             return
-        _require_idle(self.coordinator, self._device_id)
+        coordinator, device_id = self.coordinator, self._device_id
+
+        async def send(client: Any, charger: str, _: str) -> None:
+            await _async_require_idle(coordinator, device_id, client, charger)
+            await api.set_schedule(
+                client,
+                charger,
+                coordinator.account,
+                on,
+                _plan_backup(coordinator, device_id),
+            )
+
         self._pending = on
         self.async_write_ha_state()
         try:
@@ -853,13 +877,7 @@ class ScheduledChargingSwitch(ChargerEntity, SwitchEntity):
                 self.coordinator,
                 self._device_id,
                 self._label,
-                lambda client, charger, _: api.set_schedule(
-                    client,
-                    charger,
-                    self.coordinator.account,
-                    on,
-                    _plan_backup(self.coordinator, self._device_id),
-                ),
+                send,
                 lambda values: values.get("ctl_schedule") == ("1" if on else "0"),
             )
         finally:
@@ -1012,7 +1030,9 @@ class WindowInput(ChargerEntity):
         return self.coordinator.window_drafts.setdefault(
             self._device_id,
             {
-                "start": dt.time(1, 0),
+                # In summer, 01:00 is the day before in UTC, which is refused for
+                # single weekdays.
+                "start": dt.time(2, 0),
                 "end": dt.time(5, 0),
                 "days": frozenset(),
                 "custom": False,

@@ -55,6 +55,8 @@ _PLAN_FIELDS = frozenset(
 SIGNAL_PV_SURPLUS = 20002
 SIGNAL_CABLE_LOCK = 20005
 SIGNAL_DYNAMIC_POWER = 538976529
+# On the charger, not on the connector. Read only, see below.
+SIGNAL_POWER_LIMIT = 20001
 
 # Nothing outside this list can ever be written. The power limit (20001) is
 # left out on purpose: lowering it made the cloud delete saved schedules.
@@ -109,8 +111,32 @@ def _dn(value: str) -> int:
     return int(value)
 
 
-async def read_signals(client: Any, connector: str) -> dict[str, str]:
-    """Read the writable settings as raw codes."""
+def _power_limits(rows: Any) -> dict[str, float]:
+    """Read the configured power limit and the lowest power that is allowed."""
+    limits: dict[str, float] = {}
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or str(row.get("id")) != str(SIGNAL_POWER_LIMIT):
+            continue
+        ranges = row.get("ranges")
+        first = ranges[0] if isinstance(ranges, list) and ranges else None
+        for key, raw in (
+            ("ctl_power_limit", row.get("value")),
+            (
+                "ctl_power_min",
+                first.get("minValue") if isinstance(first, dict) else None,
+            ),
+        ):
+            try:
+                number = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(number) and number > 0:
+                limits[key] = number
+    return limits
+
+
+async def read_signals(client: Any, charger: str, connector: str) -> dict[str, Any]:
+    """Read the writable settings as raw codes, and the power limits."""
     body = _checked(
         await client.post(
             _GET_CONFIG,
@@ -120,14 +146,20 @@ async def read_signals(client: Any, connector: str) -> dict[str, str]:
                         "dnId": _dn(connector),
                         "queryAll": 0,
                         "signals": list(WRITABLE),
-                    }
+                    },
+                    {
+                        "dnId": _dn(charger),
+                        "queryAll": 0,
+                        "signals": [SIGNAL_POWER_LIMIT],
+                    },
                 ]
             },
             timeout=_TIMEOUT,
         )
     )
-    rows = body.get(str(connector)) if isinstance(body, dict) else None
-    values: dict[str, str] = {}
+    body = body if isinstance(body, dict) else {}
+    rows = body.get(str(connector))
+    values: dict[str, Any] = {**_power_limits(body.get(str(charger)))}
     for row in rows if isinstance(rows, list) else []:
         try:
             key, allowed = WRITABLE[int(row["id"])]
@@ -156,6 +188,14 @@ async def read_charge_status(client: Any, charger: str, *, live: bool = False) -
         return int(body["chargeStatus"])
     except (KeyError, TypeError, ValueError) as err:
         raise FusionSolarException("No charge status in the reply.") from err
+
+
+def describe_status(code: int) -> dict[str, Any]:
+    """Return the charge status as the values that the entities use."""
+    return {
+        "ctl_charge_code": code,
+        "charge_status": CHARGE_STATUS.get(code, f"Unknown ({code})"),
+    }
 
 
 async def read_next_trip(client: Any, charger: str) -> dict[str, Any]:
@@ -199,15 +239,20 @@ async def read_schedule(client: Any, charger: str) -> dict[str, Any]:
     }
 
 
-def _plan_order(plan: dict[str, Any]) -> tuple[bool, int, str]:
-    """Number windows consistently: the portal changes their order at times."""
-    start = plan.get("startTime")
+def _plan_order(plan: dict[str, Any]) -> tuple[bool, int, str, str, str]:
+    """Number windows consistently: the portal changes their order at times.
+
+    Repeating windows come first, so that a one-time window does not change
+    their numbers. The portal has no ID for a window that could be used instead.
+    """
+    start = str(plan.get("startTime"))
+    rest = (start, str(plan.get("stopTime")), str(plan.get("repeatPeriod")))
     if plan.get("isRepeat"):
-        return True, 0, str(start)
+        return False, 0, *rest
     try:
-        return False, _seconds(start), ""
+        return True, _seconds(plan.get("startTime")), *rest
     except (TypeError, ValueError):
-        return False, 0, str(start)
+        return True, 0, *rest
 
 
 def _seconds(value: Any) -> int:
@@ -394,7 +439,7 @@ async def read_control(
     """Read everything the control entities need. Each part may fail on its own."""
     values: dict[str, Any] = {}
     for name, read in (
-        ("settings", lambda: read_signals(client, connector)),
+        ("settings", lambda: read_signals(client, charger, connector)),
         ("charge status", lambda: read_charge_status(client, charger, live=live)),
         ("next ride", lambda: read_next_trip(client, charger)),
         ("schedule", lambda: read_schedule(client, charger)),
@@ -419,8 +464,7 @@ async def read_control(
         if name == "settings":
             values.update(result)
         elif name == "charge status":
-            values["ctl_charge_code"] = result
-            values["charge_status"] = CHARGE_STATUS.get(result, f"Unknown ({result})")
+            values.update(describe_status(result))
         elif name == "schedule":
             values["ctl_schedule"] = "1" if result["on"] else "0"
             values["ctl_plans"] = result["plans"]

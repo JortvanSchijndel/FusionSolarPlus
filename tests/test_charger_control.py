@@ -78,6 +78,9 @@ class Cloud:
 
     def __init__(self):
         self.signals = {20002: "0", 20005: "1", 538976529: "0"}
+        self.charger_signals = {
+            20001: {"value": "11.0", "ranges": [{"maxValue": 11.0, "minValue": 4.1}]}
+        }
         self.status = 1
         self.trip = {"chargingEnergy": 40.0, "nextTripTime": OLD_RIDE}
         self.writes = []
@@ -98,6 +101,7 @@ class Cloud:
             {**WEEKLY, "maxChargePower": 9.0},
         ]
         self.lose_plans = 0
+        self.reject = None
         self.records = [
             record(1798837816, 1798837840, 0.0, 2),  # cancelled ride
             record(1798802313, 1798829769, 1.42, 1),
@@ -128,11 +132,14 @@ class Cloud:
         if self.control_down:
             raise AuthenticationException("HTTP error 401")
         if path.endswith("get-config-info"):
+            owners = {CONNECTOR: self.signals, CHARGER: self.charger_signals}
             return {
                 str(c["dnId"]): [
-                    {"id": s, "value": self.signals[s]}
+                    {"id": s, **owners[str(c["dnId"])][s]}
+                    if isinstance(owners[str(c["dnId"])][s], dict)
+                    else {"id": s, "value": owners[str(c["dnId"])][s]}
                     for s in c["signals"]
-                    if str(c["dnId"]) == CONNECTOR and s in self.signals
+                    if s in owners[str(c["dnId"])]
                 ]
                 for c in body["conditions"]
             }
@@ -154,6 +161,8 @@ class Cloud:
         if self.auth_errors:
             self.auth_errors -= 1
             raise AuthenticationException("HTTP error 401")
+        if self.reject and path.endswith("config-plan"):
+            raise FusionSolarException(self.reject)
         self.writes.append((path, kw.get("json"), kw.get("data")))
         if self.ignore_writes:
             return b""
@@ -448,18 +457,18 @@ async def test_scheduled_mode_sends_the_recorded_requests(hass, cloud, hass_stor
     assert windows.state == "2"
     assert windows.attributes["windows"] == [
         {
-            "mode": "Normal",
-            "max_kw": 11.0,
-            "start": "2027-01-02T13:00+01:00",
-            "end": "2027-01-02T14:15+01:00",
-            "days": "Once",
-        },
-        {
             "mode": "PV surplus",
             "max_kw": 9.0,
             "start": "01:00",
             "end": "05:30",
             "days": "Mon-Fri",
+        },
+        {
+            "mode": "Normal",
+            "max_kw": 11.0,
+            "start": "2027-01-02T13:00+01:00",
+            "end": "2027-01-02T14:15+01:00",
+            "days": "Once",
         },
     ]
     await call(hass, "switch", "turn_on", entity)
@@ -470,7 +479,7 @@ async def test_scheduled_mode_sends_the_recorded_requests(hass, cloud, hass_stor
         {
             "switchOn": on,
             "accountId": "someone",
-            "plans": [ONCE, WEEKLY],
+            "plans": [WEEKLY, ONCE],
             "dnId": int(CHARGER),
         }
         for on in ("1", "0")
@@ -482,9 +491,9 @@ async def test_scheduled_mode_sends_the_recorded_requests(hass, cloud, hass_stor
 
 async def test_each_window_has_a_readable_sensor(hass, cloud):
     state = lambda n: hass.states.get(eid("sensor", f"charging_window_{n}"))
-    assert state(1).state == "02.01.2027 13:00-14:15, Normal, 11 kW"
-    assert state(2).state == "Mon-Fri 01:00-05:30, PV surplus, 9 kW"
-    assert state(2).attributes["start"] == "01:00"
+    assert state(1).state == "Mon-Fri 01:00-05:30, PV surplus, 9 kW"
+    assert state(1).attributes["start"] == "01:00"
+    assert state(2).state == "02.01.2027 13:00-14:15, Normal, 11 kW"
     assert state(3) is None
 
     overnight = {
@@ -496,8 +505,9 @@ async def test_each_window_has_a_readable_sensor(hass, cloud):
     cloud.plans = [*cloud.plans, overnight]
     await cloud.entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    assert state(2).state == "02.01.2027 23:00-03.01.2027 05:00, Normal, 7.4 kW"
-    assert state(3).state == "Mon-Fri 01:00-05:30, PV surplus, 9 kW"
+    # Another one-time window does not renumber the repeating one.
+    assert state(1).state == "Mon-Fri 01:00-05:30, PV surplus, 9 kW"
+    assert state(3).state == "02.01.2027 23:00-03.01.2027 05:00, Normal, 7.4 kW"
 
     cloud.plans = cloud.plans[:1]
     await cloud.entry.runtime_data.async_refresh()
@@ -584,13 +594,13 @@ async def test_add_and_delete_a_window_like_the_app(hass, cloud):
     assert cloud.writes[0][1] == {
         "switchOn": "1",
         "accountId": "someone",
-        "plans": [ONCE, WEEKLY, NEW],
+        "plans": [WEEKLY, ONCE, NEW],
         "dnId": int(CHARGER),
     }
-    second = hass.states.get(eid("sensor", "charging_window_2"))
-    assert second.state == "02.01.2027 15:00-16:00, Normal, 11 kW"
-    await _window(hass, "delete_charging_window", window=2)
-    assert cloud.writes[1][1]["plans"] == [ONCE, WEEKLY]
+    third = hass.states.get(eid("sensor", "charging_window_3"))
+    assert third.state == "02.01.2027 15:00-16:00, Normal, 11 kW"
+    await _window(hass, "delete_charging_window", window=3)
+    assert cloud.writes[1][1]["plans"] == [WEEKLY, ONCE]
     assert cloud.writes[1][1]["switchOn"] == "1"
 
 
@@ -671,7 +681,7 @@ async def test_deleting_the_last_window_returns_to_laden(hass, cloud):
 
 async def test_window_can_be_added_in_the_gui(hass, cloud):
     state = lambda p, n: hass.states.get(eid(p, n)).state
-    assert state("time", "new_charging_window_start") == "01:00:00"
+    assert state("time", "new_charging_window_start") == "02:00:00"
     assert state("number", "new_charging_window_power") == "11.0"
     assert state("select", "new_charging_window_repeat") == "Once"
     start, end = (
@@ -688,7 +698,7 @@ async def test_window_can_be_added_in_the_gui(hass, cloud):
     await call(hass, "button", "press", add)
     await hass.async_block_till_done()
     # It is 21:11, so the window starts today and ends tomorrow.
-    window = state("sensor", "charging_window_1")
+    window = state("sensor", "charging_window_2")
     assert window == "01.01.2027 23:00-02.01.2027 05:00, Normal, 7.4 kW"
 
     await call(
@@ -715,8 +725,12 @@ async def test_window_power_fits_a_single_phase_wallbox(hass, cloud):
     """An SCharger-7KS-S0 is rated for 7.4 kW and starts at 1.4 kW."""
     power = eid("number", "new_charging_window_power")
     assert hass.states.get(power).attributes["min"] == 4.1
-    cloud.entry.runtime_data.data["NE=1"]["values"]["rated_power"] = 7.4
-    cloud.entry.runtime_data.async_update_listeners()
+    cloud.charger_signals[20001] = {
+        "value": "7.4",
+        "ranges": [{"maxValue": 7.4, "minValue": 1.4}],
+    }
+    await cloud.entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
     state = hass.states.get(power)
     assert (state.state, state.attributes["min"], state.attributes["max"]) == (
         "7.4",
@@ -738,6 +752,11 @@ async def test_window_power_fits_a_single_phase_wallbox(hass, cloud):
         ({}, (4.1, 22.0)),
         ({"rated_power": 22.0, "dynamic_power_limit": 11.0}, (4.1, 11.0)),
         ({"rated_power": 7.4}, (1.4, 7.4)),
+        # Rated for 22 kW, but limited to 11 kW (seen on real hardware).
+        (
+            {"rated_power": 22.0, "ctl_power_limit": 11.0, "ctl_power_min": 4.1},
+            (4.1, 11.0),
+        ),
         ({"rated_output_power": 7.4, "dynamic_power_limit": 3.7}, (1.4, 3.7)),
         ({"rated_power": "-", "dynamic_power_limit": None}, (4.1, 22.0)),
     ],
@@ -747,30 +766,30 @@ def test_power_range(values, expected):
 
 
 async def test_window_can_be_switched_off_and_on(hass, cloud):
-    first, second = (
+    weekly, once = (
         eid("switch", "charging_window_1_active"),
         eid("switch", "charging_window_2_active"),
     )
-    assert hass.states.get(second).state == "on"
-    assert hass.states.get(second).attributes["window"].startswith("Mon-Fri 01:00")
-    await call(hass, "switch", "turn_off", second)
+    assert hass.states.get(weekly).state == "on"
+    assert hass.states.get(weekly).attributes["window"].startswith("Mon-Fri 01:00")
+    await call(hass, "switch", "turn_off", weekly)
     await hass.async_block_till_done()
-    assert cloud.writes[0][1]["plans"] == [ONCE, {**WEEKLY, "isValid": False}]
-    assert hass.states.get(second).state == "off"
-    assert hass.states.get(first).state == "on"
-    sensor = hass.states.get(eid("sensor", "charging_window_2")).state
+    assert cloud.writes[0][1]["plans"] == [{**WEEKLY, "isValid": False}, ONCE]
+    assert hass.states.get(weekly).state == "off"
+    assert hass.states.get(once).state == "on"
+    sensor = hass.states.get(eid("sensor", "charging_window_1")).state
     assert sensor == "Mon-Fri 01:00-05:30, PV surplus, 9 kW (disabled)"
 
     # Without any active window, scheduled charging makes no sense.
     scheduled = eid("switch", "scheduled_charging")
     assert hass.states.get(scheduled).state == "off"
-    await call(hass, "switch", "turn_off", first)
+    await call(hass, "switch", "turn_off", once)
     await hass.async_block_till_done()
     assert hass.states.get(scheduled).state == "unavailable"
 
-    await call(hass, "switch", "turn_on", second)
+    await call(hass, "switch", "turn_on", weekly)
     await hass.async_block_till_done()
-    assert hass.states.get(second).state == "on"
+    assert hass.states.get(weekly).state == "on"
     assert hass.states.get(scheduled).state == "off"
     assert len(cloud.plans) == 2
 
@@ -965,7 +984,7 @@ async def test_weekdays_in_the_gui(hass, cloud):
     plan = cloud.writes[0][1]["plans"][-1]
     assert (plan["repeatPeriod"], plan["isRepeat"]) == (66, True)
     states = [s.state for s in hass.states.async_all("sensor")]
-    assert "Mon, Sat 01:00-05:00, Normal, 11 kW" in states
+    assert "Mon, Sat 02:00-05:00, Normal, 11 kW" in states
 
 
 async def test_weekdays_in_the_action(hass, cloud):
@@ -993,17 +1012,17 @@ async def test_window_can_be_deleted_in_the_gui(hass, cloud):
     options = hass.states.get(select).attributes["options"]
     assert options == [
         NO_CHOICE,
-        "1: 02.01.2027 13:00-14:15, Normal, 11 kW",
-        "2: Mon-Fri 01:00-05:30, PV surplus, 9 kW",
+        "1: Mon-Fri 01:00-05:30, PV surplus, 9 kW",
+        "2: 02.01.2027 13:00-14:15, Normal, 11 kW",
     ]
     assert hass.states.get(button).state == "unavailable"
     assert hass.states.get(select).state == NO_CHOICE
-    await call(hass, "select", "select_option", select, option=options[2])
+    await call(hass, "select", "select_option", select, option=options[1])
     assert hass.states.get(button).state != "unavailable"
     # The blank entry takes the choice back.
     await call(hass, "select", "select_option", select, option=NO_CHOICE)
     assert hass.states.get(button).state == "unavailable"
-    await call(hass, "select", "select_option", select, option=options[2])
+    await call(hass, "select", "select_option", select, option=options[1])
     await call(hass, "button", "press", button)
     await hass.async_block_till_done()
     assert cloud.writes[0][1]["plans"] == [ONCE]
@@ -1044,7 +1063,7 @@ async def test_choice_is_dropped_when_the_window_changes(hass, cloud):
     select = eid("select", "charging_window_to_delete")
     option = hass.states.get(select).attributes["options"][1]
     await call(hass, "select", "select_option", select, option=option)
-    cloud.plans = cloud.plans[1:]
+    cloud.plans = cloud.plans[:1]
     await cloud.entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get(select).state == NO_CHOICE
@@ -1168,3 +1187,58 @@ async def test_errors_inside_http_200_are_raised(body):
     client.post.return_value = body
     with pytest.raises(FusionSolarException):
         await api.start_charge(client, CHARGER)
+
+
+async def test_power_limit_is_used_in_simple_mode(hass, cloud):
+    """Some wallboxes report 22 kW as rated power although they allow 11 kW."""
+    values = cloud.entry.runtime_data.data["NE=1"]["values"]
+    values["rated_power"] = values["rated_output_power"] = 22.0
+    assert "dynamic_power_limit" not in values
+    window = {"start": "2027-01-02 15:00", "end": "2027-01-02 16:00"}
+    with pytest.raises(ServiceValidationError, match="4.1 to 11 kW"):
+        await _window(hass, "add_charging_window", **window, power_kw=22)
+    assert cloud.writes == []
+
+
+async def test_no_window_without_a_known_power_limit(hass, cloud):
+    cloud.charger_signals = {}
+    await cloud.entry.runtime_data.async_refresh()
+    window = {"start": "2027-01-02 15:00", "end": "2027-01-02 16:00"}
+    with pytest.raises(ServiceValidationError, match="not known yet"):
+        await _window(hass, "add_charging_window", **window, power_kw=11)
+    assert cloud.writes == []
+
+
+async def test_ride_just_set_in_the_app_is_not_cancelled(hass, cloud):
+    """The last poll still says Standby, the portal already knows better."""
+    cloud.status = 10
+    assert hass.states.get(eid("switch", "charging")).state == "off"
+    with pytest.raises(ServiceValidationError, match="Turn Charging off"):
+        await call(hass, "switch", "turn_on", eid("switch", "scheduled_charging"))
+    assert hass.states.get(eid("switch", "scheduled_charging")).state == "off"
+    assert hass.states.get(eid("switch", "charging")).state == "on"
+    cloud.entry.runtime_data.data["NE=1"]["values"]["ctl_charge_code"] = 1
+    with pytest.raises(ServiceValidationError, match="Turn Charging off"):
+        await _window(hass, "delete_charging_window", window=1)
+    assert cloud.writes == []
+
+
+@pytest.mark.parametrize("now", ["2027-01-15 12:00:00", "2027-07-15 12:00:00"])
+async def test_default_window_works_for_weekdays_all_year(hass, cloud, freezer, now):
+    freezer.move_to(now + "+00:00")
+    repeat = eid("select", "new_charging_window_repeat")
+    await call(hass, "select", "select_option", repeat, option="Mon-Fri")
+    await call(hass, "button", "press", eid("button", "add_charging_window"))
+    added = cloud.writes[0][1]["plans"][-1]
+    assert (added["isRepeat"], added["repeatPeriod"]) == (True, 62)
+
+
+async def test_reason_for_a_rejected_window_is_shown(hass, cloud):
+    cloud.reject = "HTTP error: 500 (Time span of charge plan is conflicted)"
+    with pytest.raises(HomeAssistantError, match="charge plan is conflicted"):
+        await _window(
+            hass,
+            "add_charging_window",
+            start="2027-01-02 15:00",
+            end="2027-01-02 16:00",
+        )
